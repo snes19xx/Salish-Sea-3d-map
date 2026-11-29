@@ -1,6 +1,7 @@
 // Shared setup: open the pilot in a real (non-headless) browser window at 1920 x 1080, wait for it
 // to load and the trees to bake, and give back the page. Headless browsers and readPixels-free
 // timings miss real compositor and vsync behaviour, so measurements use a visible window.
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
@@ -22,12 +23,23 @@ const CANDIDATES = {
 };
 const EXE = (CANDIDATES[BROWSER] || []).find(p => p && existsSync(p));
 
+// On Hyprland, test windows open on workspace BENCH_WS (default 10) without taking focus. Hidden
+// windows draw at 60 Hz, so time frames on a visible workspace (BENCH_WS= turns this off).
+const WS = process.env.BENCH_WS ?? '10';
+function hyprlandArgs() {
+  if (!WS || !process.env.HYPRLAND_INSTANCE_SIGNATURE) return [];
+  try {
+    execFileSync('hyprctl', ['eval', `hl.window_rule({ match = { class = "^howe-bench$" }, workspace = "${WS} silent", no_initial_focus = true, render_unfocused = true })`]);
+  } catch { return []; }
+  return BROWSER === 'chrome' ? ['--class=howe-bench'] : ['--name', 'howe-bench'];
+}
+
 export async function openPilot(query = '') {
   if (!EXE) throw new Error(`No ${BROWSER} found; set ${BROWSER === 'chrome' ? 'CHROME' : 'FIREFOX'}=/path/to/it`);
   const browser = await puppeteer.launch({
     browser: BROWSER, executablePath: EXE, headless: false,
     // BROWSER_ARGS adds flags, e.g. BROWSER_ARGS="--ignore-gpu-blocklist" if Chrome falls back to software.
-    args: ['--width=1920', '--height=1080', ...(process.env.BROWSER_ARGS || '').split(' ').filter(Boolean)], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 }
+    args: ['--width=1920', '--height=1080', ...hyprlandArgs(), ...(process.env.BROWSER_ARGS || '').split(' ').filter(Boolean)], defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 }
   });
   const page = await browser.newPage();
   page.on('pageerror', e => console.log('[pageerror]', e.message));
