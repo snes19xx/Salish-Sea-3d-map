@@ -41,6 +41,7 @@ class Area:
     boat_where: str = ""
     wind_from: float = 292  # degrees true
     wind_kn: float = 14
+    starts: list = field(default_factory=list)  # (name, lon, lat, heading)
     res: float = 30.0
     backdrop_res: float = 100.0  # 100 m keeps distant ridgelines jagged; 200 m looked smooth
 
@@ -169,6 +170,46 @@ AREAS = {
         wind_kn=14,
     ),
 }
+
+AREAS["coast"] = Area(
+    name="coast",
+    title="Howe Sound to Sechelt",
+    coord="49.4750° N  123.5350° W · Horseshoe Bay to Halfmoon Bay",
+    note=AREAS["howe"].note,
+    bounds=(-123.97, 49.33, -123.10, 49.62),
+    origin=(-123.535, 49.475),
+    backdrop=(-124.35, 49.15, -122.85, 49.95),
+    datum_offset=-2.91,  # Point Atkinson, Gibsons, Halfmoon Bay
+    datum_bodies=AREAS["sechelt"].datum_bodies,
+    labels=AREAS["howe"].labels + [
+        l for l in AREAS["sechelt"].labels if l[0] not in {h[0] for h in AREAS["howe"].labels}],
+    # The Howe Sound loop as far as Thornbrough Channel, past Gibsons and along the shore to
+    # Halfmoon Bay, over the peninsula into Sechelt Inlet, over the ridge and back across the
+    # Strait south of Bowen.
+    flyover=[
+        (-123.307, 49.336, 90), (-123.296, 49.360, 80), (-123.298, 49.380, 70),
+        (-123.291, 49.405, 70), (-123.290, 49.427, 70), (-123.280, 49.451, 80),
+        (-123.259, 49.480, 90), (-123.286, 49.502, 100), (-123.325, 49.508, 90),
+        (-123.355, 49.540, 100), (-123.405, 49.543, 100), (-123.428, 49.537, 100),
+        (-123.450, 49.510, 80), (-123.468, 49.481, 70), (-123.459, 49.447, 70),
+        (-123.443, 49.423, 70), (-123.480, 49.402, 60), (-123.520, 49.378, 60),
+        (-123.565, 49.377, 60), (-123.610, 49.398, 70), (-123.655, 49.415, 90),
+        (-123.700, 49.428, 55), (-123.740, 49.449, 40), (-123.780, 49.461, 34),
+        (-123.824, 49.465, 34), (-123.850, 49.466, 34), (-123.875, 49.459, 35),
+        (-123.900, 49.468, 40), (-123.915, 49.488, 45), (-123.921, 49.503, 50),
+        (-123.923, 49.510, 60), (-123.880, 49.525, 300),
+        (-123.820, 49.530, 300), (-123.785, 49.535, 90), (-123.785, 49.555, 70), (-123.800, 49.590, 140), (-123.740, 49.585, 450),
+        (-123.660, 49.540, 760), (-123.620, 49.470, 320), (-123.600, 49.400, 220),
+        (-123.540, 49.360, 160), (-123.470, 49.337, 120), (-123.400, 49.331, 90),
+        (-123.355, 49.332, 90),
+    ],
+    boat=AREAS["howe"].boat,
+    boat_where=AREAS["howe"].boat_where,
+    wind_from=AREAS["howe"].wind_from,
+    wind_kn=AREAS["howe"].wind_kn,
+    # Sechelt: reach on the southerly
+    starts=[("Howe Sound", *AREAS["howe"].boat), ("Sechelt", -123.752, 49.462, 280)],
+)
 
 
 def area_from_args(description=""):

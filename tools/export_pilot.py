@@ -216,7 +216,9 @@ def main():
         "boat": {"x": round(bx), "z": round(bz), "hdg": area.boat[2], "where": area.boat_where},
         "wind": {"from": area.wind_from, "kn": area.wind_kn},
         "lakes": lake_out,
-        "sources": "NRCan MRDEM-30; CHS NONNA-10/100 (not for navigation); OpenStreetMap contributors",
+        "starts": [{"name": name, "x": round(x), "z": round(z), "hdg": hdg}
+                   for name, lon, lat, hdg in area.starts for x, z in [world_xz(lon, lat, e0, n0)]],
+        "sources":"NRCan MRDEM-30; CHS NONNA-10/100 (not for navigation); OpenStreetMap contributors",
     }
     (area.out / "pilot_height.json").write_text(json.dumps(meta, indent=1))
     export_map(area, detail_transform, rows, cols, e0, n0)
