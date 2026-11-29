@@ -36,13 +36,12 @@ button { font: inherit; color: inherit; }
 .mast .sub { color: var(--ink2); font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modes { display: flex; gap: 1rem; align-items: baseline; }
 .navs { display: flex; gap: 1rem; align-items: baseline; }
-.modes button, .modes a {
+.modes button {
   background: none; border: 0; padding: 0 0 2px; cursor: pointer; font-size: 0.82rem; color: var(--ink3);
-  border-bottom: 1px solid transparent; transition: color 0.14s, border-color 0.14s;
-  text-decoration: none; white-space: nowrap;
+  border-bottom: 1px solid transparent; transition: color 0.14s, border-color 0.14s; white-space: nowrap;
 }
-.modes button:hover, .modes a:hover { color: var(--ink2); }
-.modes button[aria-pressed="true"], .modes a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+.modes button:hover { color: var(--ink2); }
+.modes button[aria-pressed="true"], .modes button[aria-current] { color: var(--ink); border-bottom-color: var(--accent); }
 .areas { padding-right: 1rem; border-right: 1px solid var(--rule); }
 
 /* ---- scene: everything under the masthead ---- */

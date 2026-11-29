@@ -13,7 +13,7 @@ import { state } from './core/state';
 import { $, params } from './core/util';
 import { buildPath, updateFly } from './flyover/path';
 import { wireControls } from './ui/controls';
-import { setMode, showAreaInfo, toggleMotor, updateInstruments } from './ui/hud';
+import { setMode, showAreaInfo, toggleMotor, updateInstruments, updateStarts } from './ui/hud';
 import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
 import { AREA, DATA, geo, loadData } from './world/data';
 import { makeLabels, updateLabels } from './world/labels';
@@ -47,6 +47,7 @@ function frame(now: number) {
   updateSail(dt, elapsed);
   updateInstruments();
   if (state.mode === 'fly') updateFly(dt); else updateChase(dt);
+  updateStarts(camera.position.x, camera.position.z);
   camera.updateMatrixWorld();
   updateForest(camera.position);
   dome.position.copy(camera.position);

@@ -17,12 +17,14 @@ export interface AreaMeta {
   wind: { from: number; kn: number };
   lakes?: { name: string | null; surface: number; rings: [number, number][][] }[];
   u16?: { height: { offset: number; scale: number }; backdrop: { offset: number; scale: number } };
+  /** Named places the masthead can jump the boat to. */
+  starts?: { name: string; x: number; z: number; hdg: number }[];
 }
 
-export const AREA = (params.get('area') || 'howe').replace(/[^a-z0-9_-]/gi, '');
+export const AREA = (params.get('area') || 'coast').replace(/[^a-z0-9_-]/gi, '');
 export const DATA = `${import.meta.env.BASE_URL}data/${AREA}/`;
-/** The 2 m lidar window is on by default where one exists (howe); ?lidar=0 turns it off. */
-export const LIDAR_ON = AREA === 'howe' && params.get('lidar') !== '0';
+/** The 2 m lidar window is on by default where one exists; ?lidar=0 turns it off. */
+export const LIDAR_ON = (AREA === 'howe' || AREA === 'coast') && params.get('lidar') !== '0';
 
 const EDGE_BLEND = 900; // detail heights blend into the backdrop over this many metres at the grid edge
 const BACK_FADE = 3000; // the backdrop's own outer edge sinks into the sea over this distance

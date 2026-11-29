@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Howe Sound, Sunshine Coast</title>
+<title>Howe Sound to Sechelt, Sunshine Coast</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Public+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap">
@@ -12,15 +12,12 @@
 
 <header class="mast">
   <div class="id">
-    <h1 id="b-title">Howe Sound</h1>
-    <p class="sub" id="b-sub">Horseshoe Bay to Gibsons on real elevation and seafloor data</p>
+    <h1 id="b-title">Howe Sound to Sechelt</h1>
+    <p class="sub" id="b-sub">Horseshoe Bay to Halfmoon Bay on real elevation and seafloor data</p>
   </div>
   <div class="navs">
-    <!-- Each map is its own page load (?area=); hrefs keep the other query options. -->
-    <nav class="modes areas" id="areas" aria-label="Map">
-      <a href="?" data-area="howe" title="Horseshoe Bay to Gibsons, Howe Sound">Howe Sound</a>
-      <a href="?area=sechelt" data-area="sechelt" title="Gibsons to Halfmoon Bay on the Strait of Georgia, and the lower Sechelt Inlet">Sechelt</a>
-    </nav>
+    <!-- Filled from the area's starts once it loads. -->
+    <nav class="modes areas" id="areas" aria-label="Jump to" hidden></nav>
     <nav class="modes" aria-label="View">
       <button id="mode-fly" type="button" aria-pressed="true">Flyover</button>
       <button id="mode-sail" type="button" aria-pressed="false">Sail</button>
@@ -29,7 +26,7 @@
 </header>
 
 <main class="stage" id="stage">
-  <canvas id="c" aria-label="3D view of Howe Sound"></canvas>
+  <canvas id="c" aria-label="3D view of Howe Sound and the Sechelt shore"></canvas>
   <div id="labels"></div>
 
   <section class="panel sky" aria-label="Controls">
@@ -129,7 +126,7 @@
     <button type="button" id="rud-r" aria-label="Steer to starboard">&#8631;</button>
   </div>
 
-  <div id="loader"><div><h2>Howe Sound</h2><p id="load-msg">Loading the coastline&hellip;</p></div></div>
+  <div id="loader"><div><h2>Howe Sound to Sechelt</h2><p id="load-msg">Loading the coastline&hellip;</p></div></div>
 </main>
 
 <script type="module" src="/src/main.ts"></script>

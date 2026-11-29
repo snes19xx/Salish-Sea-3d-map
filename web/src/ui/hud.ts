@@ -5,9 +5,9 @@ import { look } from '../core/input';
 import { stage } from '../core/renderer';
 import { state, view, type Mode } from '../core/state';
 import { $, angDiff, compass } from '../core/util';
-import { AREA, sampleH, type AreaMeta } from '../world/data';
+import { sampleH, type AreaMeta } from '../world/data';
 import { setAttr, setText } from './dom';
-import { updateMap } from './map';
+import { sailTo, updateMap } from './map';
 
 const coarse = matchMedia('(pointer: coarse)').matches;
 
@@ -26,16 +26,30 @@ export function setMode(m: Mode) {
 $('#mode-fly').addEventListener('click', () => setMode('fly'));
 $('#mode-sail').addEventListener('click', () => setMode('sail'));
 
-// Map links: mark the loaded area, name it on the loading screen, carry the other options along.
-for (const a of document.querySelectorAll<HTMLAnchorElement>('#areas a')) {
-  const area = a.dataset.area!;
-  const q = new URLSearchParams(location.search);
-  if (area === 'howe') q.delete('area'); else q.set('area', area);
-  a.href = `?${String(q).replace(/=(?=&|$)/g, '')}`; // ?gui, not ?gui=
-  if (area === AREA) {
-    a.setAttribute('aria-current', 'page');
-    $('#loader h2').textContent = a.textContent;
-  }
+let starts: NonNullable<AreaMeta['starts']> = [], startButtons: HTMLButtonElement[] = [], nearStart = -1;
+
+function buildStarts(list: NonNullable<AreaMeta['starts']>) {
+  starts = list;
+  startButtons = list.map(s => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = s.name;
+    b.title = `Sail from ${s.name}`;
+    b.addEventListener('click', () => { sailTo(s.x, s.z); sail.hdg = s.hdg; });
+    return b;
+  });
+  $('#areas').replaceChildren(...startButtons);
+  $('#areas').hidden = !list.length;
+}
+
+/** Underline the start nearest (x, z). */
+export function updateStarts(x: number, z: number) {
+  let best = -1, bestD = Infinity;
+  starts.forEach((s, i) => { const d = (s.x - x) ** 2 + (s.z - z) ** 2; if (d < bestD) { bestD = d; best = i; } });
+  if (best === nearStart) return;
+  startButtons[nearStart]?.removeAttribute('aria-current');
+  startButtons[best]?.setAttribute('aria-current', 'location');
+  nearStart = best;
 }
 
 export function toggleMotor() {
@@ -67,4 +81,5 @@ export function showAreaInfo(meta: AreaMeta) {
   if (span) $('#b-sub').textContent = `${span} on real elevation and seafloor data`;
   $('#b-note').textContent = meta.note;
   document.title = `${meta.title}, Sunshine Coast`;
+  buildStarts(meta.starts ?? []);
 }
