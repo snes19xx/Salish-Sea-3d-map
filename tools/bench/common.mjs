@@ -34,7 +34,8 @@ function hyprlandArgs() {
   return BROWSER === 'chrome' ? ['--class=howe-bench'] : ['--name', 'howe-bench'];
 }
 
-export async function openPilot(query = '') {
+/** A browser window and a blank page that logs page errors and warnings. */
+export async function launchBrowser() {
   if (!EXE) throw new Error(`No ${BROWSER} found; set ${BROWSER === 'chrome' ? 'CHROME' : 'FIREFOX'}=/path/to/it`);
   const browser = await puppeteer.launch({
     browser: BROWSER, executablePath: EXE, headless: false,
@@ -44,9 +45,19 @@ export async function openPilot(query = '') {
   const page = await browser.newPage();
   page.on('pageerror', e => console.log('[pageerror]', e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warn') console.log(`[${m.type()}]`, m.text()); });
+  return { browser, page };
+}
+
+/** The app's URL with ?debug, the bench area (default howe) and the extra query. */
+export function pilotUrl(query = '') {
   // views use howe coordinates
   const area = /(^|&)area=/.test(query) ? '' : `&area=${process.env.AREA || 'howe'}`;
-  await page.goto(`${BASE}${PAGE}?debug${area}${query ? '&' + query : ''}`, { waitUntil: 'load' });
+  return `${BASE}${PAGE}?debug${area}${query ? '&' + query : ''}`;
+}
+
+export async function openPilot(query = '') {
+  const { browser, page } = await launchBrowser();
+  await page.goto(pilotUrl(query), { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('#loader.done') && window.pilot, { timeout: 180000, polling: 500 });
   await new Promise(r => setTimeout(r, 6000)); // trees bake, forest rings fill
   return { browser, page };

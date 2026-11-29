@@ -1,0 +1,43 @@
+// Seconds to the first frame on a throttled network (Chrome only, via CDP) and the bytes per file by then.
+// Usage: BROWSER=chrome APP=web BASE=http://127.0.0.1:4173 AREA=coast node loadtime.mjs [mbps ...] [-- query]
+//   node loadtime.mjs 10 50 0      0 = unthrottled; the default runs 10 and 50 Mbit/s
+import { BROWSER, launchBrowser, pilotUrl } from './common.mjs';
+
+const args = process.argv.slice(2), cut = args.indexOf('--');
+const speeds = (cut < 0 ? args : args.slice(0, cut)).map(Number);
+const query = cut < 0 ? '' : args.slice(cut + 1).join('&');
+if (BROWSER !== 'chrome') throw new Error('loadtime.mjs needs BROWSER=chrome');
+const mb = n => (n / 1e6).toFixed(2);
+
+for (const mbps of speeds.length ? speeds : [10, 50]) {
+  const { browser, page } = await launchBrowser();
+  const cdp = await page.createCDPSession();
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  if (mbps > 0) {
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: false, latency: 40, downloadThroughput: mbps * 1e6 / 8, uploadThroughput: 5e6 / 8
+    });
+  }
+  // the loader gets "done" at the first frame
+  await page.evaluateOnNewDocument(() => {
+    new MutationObserver((_, obs) => {
+      if (document.querySelector('#loader.done')) { window.__ready = performance.now(); obs.disconnect(); }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
+  await page.goto(pilotUrl(query), { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__ready, { timeout: 600000, polling: 200 });
+  await new Promise(r => setTimeout(r, 1500));
+  const { ready, files } = await page.evaluate(() => ({
+    ready: window.__ready,
+    files: performance.getEntriesByType('resource').map(e => ({
+      name: decodeURIComponent(e.name.split('?')[0].split('/').pop()), n: e.transferSize, end: e.responseEnd
+    }))
+  }));
+  files.sort((a, b) => b.n - a.n);
+  const before = files.filter(f => f.end <= ready), total = before.reduce((s, f) => s + f.n, 0);
+  console.log(`\n${mbps > 0 ? mbps + ' Mbit/s, 40 ms' : 'unthrottled'}: first frame ${(ready / 1000).toFixed(1)} s, ` +
+    `${mb(total)} MB in ${before.length} files before it, ${mb(files.reduce((s, f) => s + f.n, 0))} MB by 1.5 s later`);
+  for (const f of before.slice(0, 12)) console.log(`  ${mb(f.n).padStart(6)} MB  ${f.name}`);
+  await browser.close();
+}
