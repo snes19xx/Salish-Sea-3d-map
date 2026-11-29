@@ -11,9 +11,16 @@ let LABELS: Placed[] = [];
 export const labelState = { on: true };
 
 export function makeLabels(list: Label[]) {
-  LABELS = list.map(({ name, kind, x, y, z, max }) => {
+  LABELS = list.map(({ name, kind, x, y, z, max, ele }) => {
     const el = document.createElement('div');
-    el.className = 'lbl ' + kind; el.textContent = name;
+    el.className = kind === 'peak' ? 'lbl land peak' : 'lbl ' + kind;
+    el.textContent = name;
+    if (ele != null) {
+      const span = document.createElement('span');
+      span.className = 'ele';
+      span.textContent = `${ele} m`;
+      el.append(span);
+    }
     $('#labels').appendChild(el);
     return { el, pos: new THREE.Vector3(x, y, z), max };
   });

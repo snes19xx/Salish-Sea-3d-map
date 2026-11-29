@@ -132,6 +132,18 @@ def find_place(features, name):
     return hits[0]["geometry"]["coordinates"]
 
 
+def peak_ele(features, name):
+    """OSM elevation of the named peak in whole metres, or None."""
+    for f in features:
+        p = f["properties"]
+        if p["name"] == name and p["natural"] == "peak" and p["ele"]:
+            try:
+                return round(float(p["ele"].split()[0]))
+            except ValueError:
+                return None
+    return None
+
+
 def main():
     area = area_from_args("Export a pilot area for the browser")
     area.out.mkdir(parents=True, exist_ok=True)
@@ -176,8 +188,10 @@ def main():
             print(f"Label outside the grid, skipped: {name}")
             continue
         y = {"land": max(ground, 0) + 40, "peak": ground + 60, "water": 5}[kind]
-        labels.append({"name": name, "kind": "land" if kind == "peak" else kind,
-                       "x": round(x), "y": round(y), "z": round(z), "max": max_dist})
+        label = {"name": name, "kind": kind, "x": round(x), "y": round(y), "z": round(z), "max": max_dist}
+        if kind == "peak":
+            label["ele"] = peak_ele(places, name) or round(ground)
+        labels.append(label)
 
     path = []
     for lon, lat, y in area.flyover:

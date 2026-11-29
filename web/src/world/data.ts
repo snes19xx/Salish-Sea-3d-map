@@ -5,7 +5,7 @@ import { lerp, params, smooth } from '../core/util';
 
 export interface Grid { nx: number; nz: number; dx: number; minX: number; minZ: number; h: Float32Array }
 
-export interface Label { name: string; kind: string; x: number; y: number; z: number; max: number }
+export interface Label { name: string; kind: string; x: number; y: number; z: number; max: number; ele?: number }
 export interface AreaMeta {
   area: string; title: string; coord: string; note: string;
   width: number; height: number; spacing: number; minX: number; minZ: number;
