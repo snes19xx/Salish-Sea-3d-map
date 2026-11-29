@@ -8,7 +8,7 @@ import { WAKE } from '../boat/wake';
 import { flyTuning } from '../flyover/path';
 import { setHour, setWeather } from '../ui/controls';
 import { sailTo } from '../ui/map';
-import { LIDAR_ON } from '../world/data';
+import { LIDAR_ON, geo } from '../world/data';
 import { PEBBLE_TEXTURES, ROCK_TEXTURES, applyGroundLook, groundLook } from '../world/terrain';
 import { forestTuning } from '../world/trees';
 import { GPU, PRESETS, applyQuality, quality, setQuality, type QualityName } from './quality';
@@ -79,13 +79,15 @@ export async function toggleGui() {
   g.add(groundLook, 'peb', PEBBLE_TEXTURES).name('Pebble texture').onChange(applyGroundLook);
   g.add(groundLook, 'rockLum', 0.03, 0.25, 0.005).name('Rock brightness').onChange(applyGroundLook);
   g.add(groundLook, 'pebLum', 0.03, 0.3, 0.005).name('Pebble brightness').onChange(applyGroundLook);
+  // UTM easting, northing, heading
   const spots: Record<string, [number, number, number]> = {
-    'Whytecliff cliff': [7490, 2617, 147], 'Horseshoe Bay east': [8383, 2524, 291], 'Lookout Point': [7558, 3180, 111]
+    'Whytecliff cliff': [479194, 5469380, 147], 'Horseshoe Bay east': [480087, 5469473, 291],
+    'Lookout Point': [479262, 5468817, 111]
   };
   const jump = { spot: Object.keys(spots)[0] };
   g.add(jump, 'spot', Object.keys(spots)).name('Jump to shore').onChange((k: string) => {
-    const [x, z, hdg] = spots[k];
-    sailTo(x, z); sail.hdg = hdg;
+    const [e, n, hdg] = spots[k], o = geo.meta!.origin;
+    sailTo(e - o.E0, o.N0 - n); sail.hdg = hdg;
   });
   g.add({ lidar: LIDAR_ON }, 'lidar').name('2 m lidar (reloads)').onChange((on: boolean) => {
     const url = new URL(location.href);
