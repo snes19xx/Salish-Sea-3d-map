@@ -32,7 +32,9 @@ export async function openPilot(query = '') {
   const page = await browser.newPage();
   page.on('pageerror', e => console.log('[pageerror]', e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warn') console.log(`[${m.type()}]`, m.text()); });
-  await page.goto(`${BASE}${PAGE}?debug${query ? '&' + query : ''}`, { waitUntil: 'load' });
+  // views use howe coordinates
+  const area = /(^|&)area=/.test(query) ? '' : `&area=${process.env.AREA || 'howe'}`;
+  await page.goto(`${BASE}${PAGE}?debug${area}${query ? '&' + query : ''}`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('#loader.done') && window.pilot, { timeout: 180000, polling: 500 });
   await new Promise(r => setTimeout(r, 6000)); // trees bake, forest rings fill
   return { browser, page };
