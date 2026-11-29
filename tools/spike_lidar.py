@@ -1,12 +1,12 @@
 """Cut a 2 m lidar window around Horseshoe Bay (a first test of lidar) for the web app to draw over the
-30 m ground. Writes pilot/data/howe/pilot_lidar.u16 (Uint16, row 0 = north; offset and scale in
+30 m ground. Writes pilot/data/<area>/pilot_lidar.u16 (Uint16, row 0 = north; offset and scale in
 pilot_lidar.json, height = offset + value * scale) and pilot_lidar.json.
 
 The window is aligned to the 30 m grid, so along its edges the 30 m ground is a straight line
 between its samples; the lidar is blended into that over the last EDGE metres, so the two meet
 without a step. Where the lidar has no data (water), the 30 m heights (with bathymetry) fill in.
 
-    mamba run -n geo_env python tools/spike_lidar.py [lon lat size_m]
+    mamba run -n geo_env python tools/spike_lidar.py [howe|coast] [lon lat size_m]
 """
 
 import json
@@ -32,8 +32,10 @@ HRDEM = "/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-m
 RES = 2.0
 EDGE = 150.0  # metres blended into the 30 m ground at the window edge
 
-lon, lat, size = (float(a) for a in sys.argv[1:4]) if len(sys.argv) > 3 else (-123.282, 49.376, 3000.0)
-out = ROOT / "pilot" / "data" / "howe"
+args = sys.argv[1:]
+AREA = AREAS[args.pop(0) if args and args[0] in AREAS else "howe"]
+lon, lat, size = (float(a) for a in args[:3]) if len(args) > 2 else (-123.282, 49.376, 3000.0)
+out = AREA.out
 meta = json.loads((out / "pilot_height.json").read_text())
 NX, NZ, DX = meta["width"], meta["height"], meta["spacing"]
 H30 = np.fromfile(out / "pilot_height.bin", dtype="<f4").reshape(NZ, NX)
@@ -68,7 +70,7 @@ base = ((H30[ir, ic] * (1 - tc) + H30[ir, ic + 1] * tc) * (1 - tr)
 # The lidar flattens water to a sheet (the bay sits above 0 m, some shallows below), so land and
 # sea come from the OSM coastline drawn at 2 m: land keeps the lidar (at least 0.3 m), sea gets
 # the 30 m bathymetry (at most -0.5 m).
-land_faces, _ = coastline_land(AREAS["howe"], box(E0 + x0 - RES, N0 - z0 - size - RES, E0 + x0 + size + RES, N0 - z0 + RES))
+land_faces, _ = coastline_land(AREA, box(E0 + x0 - RES, N0 - z0 - size - RES, E0 + x0 + size + RES, N0 - z0 + RES))
 land = rasterize(((f, 1) for f in land_faces), out_shape=(M, M), transform=transform, fill=0, dtype="uint8").astype(bool)
 h = np.where(land, np.maximum(np.where(have, dst, base), 0.3), np.minimum(base, -0.5))
 print(f"Land {land.mean():.1%} of window; land without lidar {(land & ~have).mean():.2%}")
