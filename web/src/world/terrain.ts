@@ -16,8 +16,8 @@ import terrainFrag from '../shaders/terrain.frag?raw';
 
 // Rock and pebble photo textures (Poly Haven, CC0, 1k) for close-up ground, shared by every grid.
 const loader = new THREE.TextureLoader();
-function groundTexture(name: string, colour: boolean) {
-  const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`);
+function groundTexture(name: string, colour: boolean, onLoad: (t: THREE.Texture) => void) {
+  const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`, onLoad);
   t.name = name.replace(/_(diff|nor_gl)_1k\.jpg$/, '');
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
@@ -44,26 +44,44 @@ export const groundLook = {
   rock: pick('rock', 'lichen_rock'), peb: pick('peb', 'gray_rocks'),
   rockLum: parseFloat(params.get('rocklum') || '') || 0.05, pebLum: parseFloat(params.get('peblum') || '') || 0.045
 };
+/** A 1-pixel texture: the given linear colour, or a flat normal when null. */
+function standIn(linear: [number, number, number] | null) {
+  const s = { r: 0.5, g: 0.5, b: 1 };
+  if (linear) new THREE.Color().setRGB(...linear).getRGB(s, THREE.SRGBColorSpace);
+  const t = new THREE.DataTexture(new Uint8Array([s.r * 255, s.g * 255, s.b * 255, 255]), 1, 1);
+  t.colorSpace = linear ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+// Stand-ins match the far look (each texture fades to its mean colour) until loadGroundTextures.
 const GROUND_TEX = {
-  tRock: { value: groundTexture(`${groundLook.rock}_diff_1k.jpg`, true) },
-  tRockN: { value: groundTexture(`${groundLook.rock}_nor_gl_1k.jpg`, false) },
-  tPeb: { value: groundTexture(`${groundLook.peb}_diff_1k.jpg`, true) },
-  tPebN: { value: groundTexture(`${groundLook.peb}_nor_gl_1k.jpg`, false) },
+  tRock: { value: standIn(TEX_MEAN[groundLook.rock]) as THREE.Texture },
+  tRockN: { value: standIn(null) as THREE.Texture },
+  tPeb: { value: standIn(TEX_MEAN[groundLook.peb]) as THREE.Texture },
+  tPebN: { value: standIn(null) as THREE.Texture },
   uRockMean: { value: new THREE.Vector3(...TEX_MEAN[groundLook.rock]) },
   uPebMean: { value: new THREE.Vector3(...TEX_MEAN[groundLook.peb]) },
   uRockLum: { value: groundLook.rockLum * gain(groundLook.rock) }, uPebLum: { value: groundLook.pebLum * gain(groundLook.peb) }
 };
-/** Apply groundLook: swap textures if they changed, and write the choice into the address bar. */
-export function applyGroundLook() {
+/** Load the groundLook textures that aren't in use yet; each replaces the old one once loaded. */
+export function loadGroundTextures() {
   const swap = (col: 'tRock' | 'tPeb', nrm: 'tRockN' | 'tPebN', mean: 'uRockMean' | 'uPebMean', name: string) => {
     if (GROUND_TEX[col].value.name === name) return;
-    GROUND_TEX[col].value.dispose(); GROUND_TEX[nrm].value.dispose();
-    GROUND_TEX[col].value = groundTexture(`${name}_diff_1k.jpg`, true);
-    GROUND_TEX[nrm].value = groundTexture(`${name}_nor_gl_1k.jpg`, false);
+    const put = (key: 'tRock' | 'tPeb' | 'tRockN' | 'tPebN') => (t: THREE.Texture) => {
+      GROUND_TEX[key].value.dispose();
+      GROUND_TEX[key].value = t;
+    };
+    groundTexture(`${name}_diff_1k.jpg`, true, put(col));
+    groundTexture(`${name}_nor_gl_1k.jpg`, false, put(nrm));
     GROUND_TEX[mean].value.set(...TEX_MEAN[name]);
   };
   swap('tRock', 'tRockN', 'uRockMean', groundLook.rock);
   swap('tPeb', 'tPebN', 'uPebMean', groundLook.peb);
+}
+
+/** Apply groundLook: swap textures if they changed, and write the choice into the address bar. */
+export function applyGroundLook() {
+  loadGroundTextures();
   GROUND_TEX.uRockLum.value = groundLook.rockLum * gain(groundLook.rock);
   GROUND_TEX.uPebLum.value = groundLook.pebLum * gain(groundLook.peb);
   const url = new URL(location.href);

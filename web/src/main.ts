@@ -18,7 +18,7 @@ import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
 import { AREA, DATA, geo, loadData, loadLidar } from './world/data';
 import { makeLabels, updateLabels } from './world/labels';
 import { dome, updateSky } from './world/sky';
-import { addLidarTerrain, buildTerrain } from './world/terrain';
+import { addLidarTerrain, buildTerrain, loadGroundTextures } from './world/terrain';
 import { applyForestQuality, buildForest, resetForest, setTreeStyle, updateForest } from './world/trees';
 import { buildLakes, renderReflection, setSeabed, setSeabedLidar, water } from './world/water';
 
@@ -94,6 +94,7 @@ loadData().then(() => {
       last = performance.now();
       resetDynRes(); // start its clock now, not during loading
       requestAnimationFrame(frame);
+      loadGroundTextures();
       loadLidar().then(found => {
         if (!found) return;
         addLidarTerrain();
