@@ -233,17 +233,26 @@ function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x
   return { mesh, levels: levels.length, patchesDrawn: () => geometry.instanceCount };
 }
 
+// The detail grid's hole for the lidar window; empty until addLidarTerrain.
+const lidarHole = new THREE.Vector4(1, 1, 0, 0);
+
+/**
+ * Draw the 2 m lidar window (geo.lidar) and cut a hole of its size in the 30 m ground. Its edges
+ * follow the 30 m triangles (tools/spike_lidar.py), so the two meet without a step.
+ */
+export function addLidarTerrain() {
+  const L = geo.lidar;
+  if (!L) return;
+  scene.add(terrainMesh(L, 1, new THREE.Vector4(1, 1, 0, 0), null, 0).mesh);
+  lidarHole.set(L.minX, L.minZ, L.minX + (L.nx - 1) * L.dx, L.minZ + (L.nz - 1) * L.dx);
+}
+
 /** Build the detail and backdrop terrain for the loaded area. Returns a one-line summary. */
 export function buildTerrain() {
   const g = geo.detail, BG = geo.backdrop;
   // Detail: ?stride=2 for a lighter mesh. sampleH keeps full resolution.
   const STRIDE = Math.max(1, parseInt(params.get('stride') || '', 10) || 1);
-  // The 2 m lidar window, drawn first, with a hole of its size cut in the 30 m ground. Its edges
-  // follow the 30 m triangles (tools/spike_lidar.py), so the two meet without a step.
-  const L = geo.lidar;
-  const lidarRect = L ? new THREE.Vector4(L.minX, L.minZ, L.minX + (L.nx - 1) * L.dx, L.minZ + (L.nz - 1) * L.dx) : new THREE.Vector4(1, 1, 0, 0);
-  if (L) scene.add(terrainMesh(L, 1, new THREE.Vector4(1, 1, 0, 0), null, 0).mesh);
-  const detail = terrainMesh(g, STRIDE, lidarRect, null, 1);
+  const detail = terrainMesh(g, STRIDE, lidarHole, null, 1);
   scene.add(detail.mesh);
   // Backdrop: not drawn inside the detail area (inset by 300 m so the two overlap slightly), and
   // lowered a little under the detail so they never fight for the same pixels.

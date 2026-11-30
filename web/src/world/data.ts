@@ -64,19 +64,15 @@ export function isTown(x: number, z: number) {
   return c >= 0 && r >= 0 && c < g.nx && r < g.nz && geo.mask[r * g.nx + c] === 1;
 }
 
+const get = (name: string) => fetch(DATA + name).then(r => {
+  if (!r.ok) throw new Error(`${DATA}${name}: HTTP ${r.status}`);
+  return r;
+});
+const gunzip = (name: string) => get(name).then(r =>
+  new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b => new Uint8Array(b));
+
+/** The grids the first frame needs: detail, backdrop, mask and the area's metadata. */
 export async function loadData() {
-  const get = (name: string) => fetch(DATA + name).then(r => {
-    if (!r.ok) throw new Error(`${DATA}${name}: HTTP ${r.status}`);
-    return r;
-  });
-  const gunzip = (name: string) => get(name).then(r =>
-    new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b => new Uint8Array(b));
-  // Everything is requested at once (the lidar window too), so a slow connection waits once.
-  type LidarMeta = { width: number; height: number; spacing: number; minX: number; minZ: number; u16: U16 };
-  const lidar = LIDAR_ON ? Promise.all([
-    get('pilot_lidar.json').then(r => r.json() as Promise<LidarMeta>),
-    gunzip('pilot_lidar.u16z')
-  ]) : null;
   const [meta, hBuf, bBuf, MASK] = await Promise.all([
     get('pilot_height.json').then(r => r.json() as Promise<AreaMeta>),
     gunzip('pilot_height.u16z'),
@@ -106,10 +102,15 @@ export async function loadData() {
   geo.detail = { nx: NX, nz: NZ, dx: DX, minX: meta.minX, minZ: meta.minZ, h: H };
   geo.maxX = meta.minX + (NX - 1) * DX; geo.maxZ = meta.minZ + (NZ - 1) * DX;
   geo.seabed = seabed; geo.mask = MASK; geo.backdrop = BG; geo.meta = meta;
-  if (lidar) {
-    const [lm, lb] = await lidar;
-    geo.lidar = { nx: lm.width, nz: lm.height, dx: lm.spacing, minX: lm.minX, minZ: lm.minZ, h: fromU16z(lb, lm.width, lm.height, lm.u16) };
-  }
+}
+
+/** The 2 m lidar window into geo.lidar, where the area has one; requested after loadData. */
+export async function loadLidar() {
+  if (!LIDAR_ON) return false;
+  type LidarMeta = { width: number; height: number; spacing: number; minX: number; minZ: number; u16: U16 };
+  const [lm, lb] = await Promise.all([get('pilot_lidar.json').then(r => r.json() as Promise<LidarMeta>), gunzip('pilot_lidar.u16z')]);
+  geo.lidar = { nx: lm.width, nz: lm.height, dx: lm.spacing, minX: lm.minX, minZ: lm.minZ, h: fromU16z(lb, lm.width, lm.height, lm.u16) };
+  return true;
 }
 
 type U16 = { offset: number; scale: number };

@@ -15,12 +15,12 @@ import { buildPath, updateFly } from './flyover/path';
 import { wireControls } from './ui/controls';
 import { setMode, showAreaInfo, toggleMotor, updateInstruments, updateStarts } from './ui/hud';
 import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
-import { AREA, DATA, geo, loadData } from './world/data';
+import { AREA, DATA, geo, loadData, loadLidar } from './world/data';
 import { makeLabels, updateLabels } from './world/labels';
 import { dome, updateSky } from './world/sky';
-import { buildTerrain } from './world/terrain';
-import { applyForestQuality, buildForest, setTreeStyle, updateForest } from './world/trees';
-import { buildLakes, renderReflection, setSeabed, water } from './world/water';
+import { addLidarTerrain, buildTerrain } from './world/terrain';
+import { applyForestQuality, buildForest, resetForest, setTreeStyle, updateForest } from './world/trees';
+import { buildLakes, renderReflection, setSeabed, setSeabedLidar, water } from './world/water';
 
 function build() {
   const meta = geo.meta!;
@@ -94,6 +94,12 @@ loadData().then(() => {
       last = performance.now();
       resetDynRes(); // start its clock now, not during loading
       requestAnimationFrame(frame);
+      loadLidar().then(found => {
+        if (!found) return;
+        addLidarTerrain();
+        setSeabedLidar();
+        resetForest(); // replant on the lidar ground
+      }).catch(err => console.error('Could not load the lidar window', err));
     } catch (err) {
       $('#load-msg').textContent = 'This browser could not start WebGL 2. Try a current Chrome, Safari or Firefox.';
       console.error(err);

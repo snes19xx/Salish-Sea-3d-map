@@ -72,16 +72,18 @@ export function setSeabed() {
   waterU.tHeight.value = ht;
   waterU.hB.value.set(g.minX, g.minZ, g.dx, 0);
   waterU.hN.value.set(g.nx, g.nz);
-  // Inside the lidar window the shoreline follows the lidar, so depth (foam, seabed showing) must too.
+}
+
+/** Inside the lidar window the shoreline follows the lidar, so depth (foam, seabed showing) must too. */
+export function setSeabedLidar() {
   const L = geo.lidar;
-  if (L) {
-    const lt = new THREE.DataTexture(L.h, L.nx, L.nz, THREE.RedFormat, THREE.FloatType);
-    lt.magFilter = lt.minFilter = lin ? THREE.LinearFilter : THREE.NearestFilter;
-    lt.needsUpdate = true;
-    waterU.tHeightL.value = lt;
-    waterU.lB.value.set(L.minX, L.minZ, L.dx, 0);
-    waterU.lN.value.set(L.nx, L.nz);
-  }
+  if (!L) return;
+  const lt = new THREE.DataTexture(L.h, L.nx, L.nz, THREE.RedFormat, THREE.FloatType);
+  lt.magFilter = lt.minFilter = renderer.extensions.has('OES_texture_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
+  lt.needsUpdate = true;
+  waterU.tHeightL.value = lt;
+  waterU.lB.value.set(L.minX, L.minZ, L.dx, 0);
+  waterU.lN.value.set(L.nx, L.nz);
 }
 
 /**
