@@ -97,18 +97,18 @@ const PATCH = 32; // cells along a patch side
 const LOD_RANGE = Math.max(0.5, parseFloat(params.get('lod') || '') || 3);
 const MAX_PATCHES = 4096;
 
-// The shared patch: (PATCH + 1)^2 vertices whose position is (column, row, 0), then the four edges
+// The shared patch: (size + 1)^2 vertices whose position is (column, row, 0), then the four edges
 // again as skirt vertices (column, row, 1), joined to the edge by quads drawn from both sides.
-function patchShape() {
-  const V = PATCH + 1, pos: number[] = [], idx: number[] = [];
+export function patchShape(size: number) {
+  const V = size + 1, pos: number[] = [], idx: number[] = [];
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) pos.push(i, j, 0);
-  for (let j = 0; j < PATCH; j++) for (let i = 0; i < PATCH; i++) {
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const a = j * V + i, b = a + 1, c = a + V, d = c + 1;
     idx.push(a, c, b, c, d, b); // counter-clockwise seen from above
   }
   const side = [...Array(V).keys()];
   let v = V * V;
-  for (const ring of [side, side.map(i => PATCH * V + i), side.map(j => j * V), side.map(j => j * V + PATCH)]) {
+  for (const ring of [side, side.map(i => size * V + i), side.map(j => j * V), side.map(j => j * V + size)]) {
     const base = v;
     for (const top of ring) { pos.push(top % V, Math.floor(top / V), 1); v++; }
     for (let e = 0; e < ring.length - 1; e++) {
@@ -118,7 +118,7 @@ function patchShape() {
   }
   return { position: new THREE.Float32BufferAttribute(pos, 3), index: new THREE.Uint16BufferAttribute(idx, 1), triangles: idx.length / 3 };
 }
-const shape = patchShape();
+const shape = patchShape(PATCH);
 
 /**
  * tTerrain for an MX x MZ height grid: height, normal x and z (y is rebuilt in the shader) and
@@ -205,6 +205,19 @@ function terrainMaterial(hole: THREE.Vector4, map: THREE.Texture, relief: number
   });
 }
 
+/** The ground's look (textures, fragment shader) over another vertex shader, such as the lidar tiles'. */
+export function groundMaterial(vertexShader: string, uniforms: Record<string, THREE.IUniform>) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...U, ...GROUND_TEX, uHole: { value: new THREE.Vector4(1, 1, 0, 0) }, uRelief: { value: 0 }, ...uniforms },
+    vertexShader,
+    fragmentShader: SKY_COMMON + NOISE + terrainFrag
+  });
+}
+
+/** 0 = the rectangle has no lidar, 1 = some, 2 = all of it: the 30 m ground skips what the lidar draws. */
+let lidarCover: ((x0: number, z0: number, x1: number, z1: number) => number) | null = null;
+export function setLidarCover(fn: typeof lidarCover) { lidarCover = fn; }
+
 /** A terrain mesh with nothing to draw, so the terrain shader can compile before any data arrives. */
 export function terrainStandIn() {
   const map = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
@@ -216,7 +229,7 @@ export function terrainStandIn() {
 
 // Terrain for a grid, using every stride-th sample. heightAt(x, z, h) may adjust each sample;
 // patches entirely inside hole are never drawn.
-function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x: number, z: number, h: number) => number) | null, renderOrder: number) {
+function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x: number, z: number, h: number) => number) | null, renderOrder: number, covered = false) {
   const SX = Math.floor((g.nx - 1) / stride), SZ = Math.floor((g.nz - 1) / stride);
   const step = stride * g.dx;
   const MX = SX + 1, MZ = SZ + 1;
@@ -277,13 +290,15 @@ function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x
     const x0 = g.minX + c0 * step, x1 = g.minX + Math.min(c0 + cells, SX) * step;
     const z0 = g.minZ + r0 * step, z1 = g.minZ + Math.min(r0 + cells, SZ) * step;
     if (hole.x < x0 && x1 < hole.z && hole.y < z0 && z1 < hole.w) return;
+    const cov = covered && lidarCover ? lidarCover(x0, z0, x1, z1) : 0;
+    if (cov === 2) return;
     // Wholly under water: the sea is opaque and flat at 0 m and the cameras stay above it (chase
     // 2.5 m, flyover 55 m), and the reflection discards terrain below the surface, so it never shows.
     if (lv.hi[k] < -1) return;
     box.min.set(x0, lv.lo[k] - 2 * s * step, z0); // down to the bottom of the skirts
     box.max.set(x1, lv.hi[k], z1);
     if (!frustum.intersectsBox(box)) return;
-    if (L > 0 && box.distanceToPoint(eye) < range * cells * step) {
+    if (L > 0 && (cov === 1 || box.distanceToPoint(eye) < range * cells * step)) {
       // Nearest child first, so the patches come out front to back: the GPU then skips shading
       // ground hidden behind ground it has already drawn.
       const half = cells / 2;
@@ -334,7 +349,7 @@ export function buildTerrain() {
   const g = geo.detail, BG = geo.backdrop;
   // Detail: ?stride=2 for a lighter mesh. sampleH keeps full resolution.
   const STRIDE = Math.max(1, parseInt(params.get('stride') || '', 10) || 1);
-  const detail = terrainMesh(g, STRIDE, lidarHole, null, 1);
+  const detail = terrainMesh(g, STRIDE, lidarHole, null, 1, true);
   scene.add(detail.mesh);
   // Backdrop: not drawn inside the detail area (inset by 300 m so the two overlap slightly), and
   // lowered a little under the detail so they never fight for the same pixels.

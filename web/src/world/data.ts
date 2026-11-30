@@ -49,8 +49,13 @@ export function gridSample(g: Grid, x: number, z: number, outside: number) {
   const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = iz * g.nx + ix, h = g.h;
   return (h[i] * (1 - tx) + h[i + 1] * tx) * (1 - tz) + (h[i + g.nx] * (1 - tx) + h[i + g.nx + 1] * tx) * tz;
 }
-/** Ground height at (x, z): the detail grid, the backdrop around it, -300 m beyond both. */
+let tileHeight: ((x: number, z: number) => number) | null = null;
+/** Let sampleH ask the lidar tiles first (NaN where none is loaded). */
+export function setTileHeight(fn: (x: number, z: number) => number) { tileHeight = fn; }
+
+/** Ground height at (x, z): lidar, then the detail grid, the backdrop around it, -300 m beyond both. */
 export function sampleH(x: number, z: number) {
+  if (tileHeight) { const t = tileHeight(x, z); if (t === t) return t; }
   if (geo.lidar) { const l = gridSample(geo.lidar, x, z, NaN); if (l === l) return l; }
   const g = geo.detail;
   const fx = (x - g.minX) / g.dx, fz = (z - g.minZ) / g.dx;
@@ -68,7 +73,8 @@ const get = (name: string) => fetch(DATA + name).then(r => {
   if (!r.ok) throw new Error(`${DATA}${name}: HTTP ${r.status}`);
   return r;
 });
-const gunzip = (name: string) => get(name).then(r =>
+/** A file from the area's data folder, gunzipped. */
+export const gunzip = (name: string) => get(name).then(r =>
   new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b => new Uint8Array(b));
 
 // Requested as this module loads (main.ts imports it first), not after the renderer's set-up.
@@ -116,21 +122,25 @@ export async function loadLidar() {
   return true;
 }
 
-type U16 = { offset: number; scale: number };
+export type U16 = { offset: number; scale: number };
 /**
- * Heights from a gunzipped .u16z grid (tools/export_pilot.py write_u16z): low bytes, then high
- * bytes, of each step minus left + up - upper-left, mod 65536; height = offset + step * scale.
+ * The steps of a gunzipped .u16z grid (tools/export_pilot.py write_u16z): low bytes, then high
+ * bytes, of each step minus left + up - upper-left, mod 65536. Height = offset + step * scale.
  */
-function fromU16z(bytes: Uint8Array, nx: number, nz: number, { offset, scale }: U16) {
+export function unpackU16z(bytes: Uint8Array, nx: number, nz: number) {
   const n = nx * nz;
   if (bytes.length !== 2 * n) throw new Error(`height grid has ${bytes.length} bytes, expected ${2 * n}`);
-  const q = new Uint16Array(n), h = new Float32Array(n);
+  const q = new Uint16Array(n);
   for (let r = 0, i = 0; r < nz; r++) {
     for (let c = 0; c < nx; c++, i++) {
       const p = r && c ? q[i - 1] + q[i - nx] - q[i - nx - 1] : c ? q[i - 1] : r ? q[i - nx] : 0;
       q[i] = (p + (bytes[i] | bytes[n + i] << 8)) & 0xffff;
-      h[i] = offset + q[i] * scale;
     }
   }
+  return q;
+}
+function fromU16z(bytes: Uint8Array, nx: number, nz: number, { offset, scale }: U16) {
+  const q = unpackU16z(bytes, nx, nz), h = new Float32Array(q.length);
+  for (let i = 0; i < q.length; i++) h[i] = offset + q[i] * scale;
   return h;
 }
