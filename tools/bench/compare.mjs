@@ -7,6 +7,7 @@
 //         APP=web node compare.mjs    (web app: out/cmp-web-<view>.png)
 //         APP=web TAG=before node compare.mjs   (out/cmp-before-<view>.png: a web-app version to
 //         diff a change against, with `imgdiff.py before web`)
+//         QUERY=terrainbake=cpu TAG=cpu ...   (the app with extra query options)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { APP, OUT, openPilot } from './common.mjs';
 const TAG = process.env.TAG || APP;
@@ -23,7 +24,7 @@ mkdirSync(OUT, { recursive: true });
 const posesFile = `${OUT}compare-poses.json`;
 const poses = existsSync(posesFile) ? JSON.parse(readFileSync(posesFile, 'utf8')) : {};
 
-const { browser, page } = await openPilot();
+const { browser, page } = await openPilot(process.env.QUERY || '');
 let first = true;
 for (const v of VIEWS) {
   if (only && v.name !== only) continue;
