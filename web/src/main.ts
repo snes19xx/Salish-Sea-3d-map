@@ -9,7 +9,7 @@ import { exposeDebugHook } from './core/debug';
 import { beginFrameTiming, endFrameTiming, resetDynRes } from './core/dynres';
 import { toggleGui, updateGui } from './core/gui';
 import { GPU, onQualityChange, quality } from './core/quality';
-import { U, camera, renderMain, resize } from './core/renderer';
+import { U, camera, renderMain, resize, scene } from './core/renderer';
 import { state } from './core/state';
 import { $, params } from './core/util';
 import { buildPath, updateFly } from './flyover/path';
@@ -19,9 +19,9 @@ import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
 import { AREA, DATA, geo, loadData, loadLidar } from './world/data';
 import { makeLabels, updateLabels } from './world/labels';
 import { dome, updateSky } from './world/sky';
-import { addLidarTerrain, buildTerrain, loadGroundTextures } from './world/terrain';
+import { addLidarTerrain, buildTerrain, loadGroundTextures, terrainStandIn } from './world/terrain';
 import { applyForestQuality, buildForest, resetForest, setTreeStyle, updateForest } from './world/trees';
-import { buildLakes, renderReflection, setSeabed, setSeabedLidar, water } from './world/water';
+import { buildLakes, lakeStandIn, renderReflection, setSeabed, setSeabedLidar, water } from './world/water';
 
 function build() {
   const meta = geo.meta!;
@@ -84,6 +84,14 @@ updateSky();
 setMode('fly');
 if (params.has('debug')) exposeDebugHook();
 if (params.has('gui')) toggleGui();
+
+// Compile the shaders while the data downloads: one frame of the real passes, with stand-ins for
+// the terrain and lakes, under the loader.
+const standIns = [terrainStandIn(), lakeStandIn()];
+scene.add(...standIns);
+renderReflection();
+renderMain();
+scene.remove(...standIns);
 
 /** What the first frame can do without: the boat, rock textures and the lidar window. */
 function loadRest() {

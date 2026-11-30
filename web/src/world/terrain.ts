@@ -182,6 +182,38 @@ function terrainTextureCpu(mh: Float32Array, MX: number, MZ: number, step: numbe
   return map;
 }
 
+/** The shared patch, drawn as up to MAX_PATCHES instances placed by aPatch; none to start with. */
+function patchGeometry() {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex(shape.index);
+  geometry.setAttribute('position', shape.position);
+  const patches = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PATCHES * 3), 3);
+  patches.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('aPatch', patches);
+  geometry.instanceCount = 0;
+  return geometry;
+}
+
+function terrainMaterial(hole: THREE.Vector4, map: THREE.Texture, relief: number, grid: THREE.Vector3, last: THREE.Vector2) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      ...U, ...GROUND_TEX, uHole: { value: hole }, tTerrain: { value: map }, uRelief: { value: relief },
+      uGrid: { value: grid }, uLast: { value: last }
+    },
+    vertexShader: terrainVert,
+    fragmentShader: SKY_COMMON + NOISE + terrainFrag
+  });
+}
+
+/** A terrain mesh with nothing to draw, so the terrain shader can compile before any data arrives. */
+export function terrainStandIn() {
+  const map = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+  map.needsUpdate = true;
+  const mesh = new THREE.Mesh(patchGeometry(), terrainMaterial(new THREE.Vector4(1, 1, 0, 0), map, 0, new THREE.Vector3(0, 0, 1), new THREE.Vector2(1, 1)));
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 // Terrain for a grid, using every stride-th sample. heightAt(x, z, h) may adjust each sample;
 // patches entirely inside hole are never drawn.
 function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x: number, z: number, h: number) => number) | null, renderOrder: number) {
@@ -226,22 +258,10 @@ function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x
     levels.push({ nx, nz, lo, hi });
   }
 
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setIndex(shape.index);
-  geometry.setAttribute('position', shape.position);
-  const patches = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PATCHES * 3), 3);
-  patches.setUsage(THREE.DynamicDrawUsage);
-  geometry.setAttribute('aPatch', patches);
-  geometry.instanceCount = 0;
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      // Fake fine relief only on the coarse grids; the 2 m lidar has the real thing.
-      ...U, ...GROUND_TEX, uHole: { value: hole }, tTerrain: { value: map }, uRelief: { value: g.dx >= 10 ? 1 : 0 },
-      uGrid: { value: new THREE.Vector3(g.minX, g.minZ, step) }, uLast: { value: new THREE.Vector2(SX, SZ) }
-    },
-    vertexShader: terrainVert,
-    fragmentShader: SKY_COMMON + NOISE + terrainFrag
-  });
+  const geometry = patchGeometry();
+  const patches = geometry.getAttribute('aPatch') as THREE.InstancedBufferAttribute;
+  // Fake fine relief only on the coarse grids; the 2 m lidar has the real thing.
+  const material = terrainMaterial(hole, map, g.dx >= 10 ? 1 : 0, new THREE.Vector3(g.minX, g.minZ, step), new THREE.Vector2(SX, SZ));
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false; // culled patch by patch below
   mesh.renderOrder = renderOrder;

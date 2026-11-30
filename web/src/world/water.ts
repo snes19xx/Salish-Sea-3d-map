@@ -86,17 +86,26 @@ export function setSeabedLidar() {
   waterU.lN.value.set(L.nx, L.nz);
 }
 
+// The sea's uniforms, shared (not copied), so time, sun and waves stay in step.
+const lakeMat = new THREE.ShaderMaterial({
+  uniforms: waterMat.uniforms, defines: { LAKE: '' },
+  vertexShader: waterVert, fragmentShader: SKY_COMMON + NOISE + waterFrag
+});
+
+/** A tiny lake far under the sea, so the lake shader can compile before any data arrives. */
+export function lakeStandIn() {
+  const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, -5000, 0, 1, -5000, 0, 0, -5000, 1], 3));
+  const mesh = new THREE.Mesh(tri, lakeMat);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 /**
  * Lakes: flat water at each lake's surface height (OSM outline, height from the DEM; see
  * tools/merge_dem.py), drawn with the sea's shader without depth, wake or planar reflection. They
  * sit 0.3 m above the surface height so the DEM, flattened there, stays under them.
  */
 export function buildLakes() {
-  // The sea's uniforms, shared (not copied), so time, sun and waves stay in step.
-  const lakeMat = new THREE.ShaderMaterial({
-    uniforms: waterMat.uniforms, defines: { LAKE: '' },
-    vertexShader: waterVert, fragmentShader: SKY_COMMON + NOISE + waterFrag
-  });
   const geoms: THREE.BufferGeometry[] = [];
   for (const lake of geo.meta?.lakes ?? []) {
     for (const ring of lake.rings) {
