@@ -19,10 +19,12 @@ for (const mbps of speeds.length ? speeds : [10, 50]) {
       offline: false, latency: 40, downloadThroughput: mbps * 1e6 / 8, uploadThroughput: 5e6 / 8
     });
   }
-  // the loader gets "done" at the first frame
+  // Ready = two frames drawn after the loader closes: the first draw compiles the shaders.
   await page.evaluateOnNewDocument(() => {
     new MutationObserver((_, obs) => {
-      if (document.querySelector('#loader.done')) { window.__ready = performance.now(); obs.disconnect(); }
+      if (!document.querySelector('#loader.done')) return;
+      obs.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(() => { window.__ready = performance.now(); }));
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
   });
   await page.goto(pilotUrl(query), { waitUntil: 'domcontentloaded' });
