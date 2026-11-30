@@ -84,6 +84,18 @@ setMode('fly');
 if (params.has('debug')) exposeDebugHook();
 if (params.has('gui')) toggleGui();
 
+/** What the first frame can do without: the boat, rock textures and the lidar window. */
+function loadRest() {
+  loadBoat();
+  loadGroundTextures();
+  loadLidar().then(found => {
+    if (!found) return;
+    addLidarTerrain();
+    setSeabedLidar();
+    resetForest(); // replant on the lidar ground
+  }).catch(err => console.error('Could not load the lidar window', err));
+}
+
 loadData().then(() => {
   $('#load-msg').textContent = 'Shaping the coastline…';
   requestAnimationFrame(() => setTimeout(() => {
@@ -93,14 +105,8 @@ loadData().then(() => {
       last = performance.now();
       resetDynRes(); // start its clock now, not during loading
       requestAnimationFrame(frame);
-      loadBoat();
-      loadGroundTextures();
-      loadLidar().then(found => {
-        if (!found) return;
-        addLidarTerrain();
-        setSeabedLidar();
-        resetForest(); // replant on the lidar ground
-      }).catch(err => console.error('Could not load the lidar window', err));
+      // after the first frame is on screen
+      requestAnimationFrame(() => requestAnimationFrame(loadRest));
     } catch (err) {
       $('#load-msg').textContent = 'This browser could not start WebGL 2. Try a current Chrome, Safari or Firefox.';
       console.error(err);
