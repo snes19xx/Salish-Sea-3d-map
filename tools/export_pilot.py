@@ -4,8 +4,9 @@ Writes to pilot/data/<area>/:
     pilot_height.bin    Float32 little-endian, row-major, row 0 = north (detail grid)
     pilot_backdrop.bin  same format, low-detail backdrop grid
     pilot_mask.bin      Uint8 per detail cell: 1 = built-up (no trees)
-    pilot_height.u16, pilot_backdrop.u16   the same grids as Uint16 for the web app (offset and
-                        scale in pilot_height.json under "u16")
+    pilot_height.u16z, pilot_backdrop.u16z   the same grids for the web app, packed by write_u16z
+                        (offset and scale in pilot_height.json under "u16")
+    pilot_mask.u8z      the mask gzipped, for the web app
     pilot_height.json   grids, world origin, labels, flyover path, boat start, wind, lakes
     pilot_map.json      minimap vectors: land, lakes, roads, ferries and place names
 
@@ -14,6 +15,7 @@ World coordinates: 1 unit = 1 m, x = east, -z = north, origin at the area's orig
     mamba run -n geo_env python tools/export_pilot.py [howe|sechelt]
 """
 
+import gzip
 import json
 
 import numpy as np
@@ -113,13 +115,18 @@ def grid_meta(transform, rows, cols, e0, n0):
             "minZ": round(-(transform.f - res / 2 - n0), 2)}
 
 
-def write_u16(a, path):
-    """Write heights as Uint16 little-endian (half the download of Float32): height = offset +
-    value * scale, spread over the grid's own range (a few cm per step for 2.7 km of relief).
-    Returns the offset and scale for the JSON."""
+def write_u16z(a, path):
+    """Write a 2D height grid as Uint16 steps (height = offset + value * scale), each minus
+    left + up - upper-left (mod 65536), low bytes then high bytes, gzipped; returns offset and scale."""
     lo, hi = float(a.min()), float(a.max())
     scale = max(hi - lo, 1e-3) / 65535
-    path.write_bytes(np.round((a - lo) / scale).astype("<u2").tobytes())
+    q = np.round((a - lo) / scale).astype(np.int64)
+    p = np.zeros_like(q)
+    p[1:, 1:] = q[1:, :-1] + q[:-1, 1:] - q[:-1, :-1]
+    p[0, 1:] = q[0, :-1]
+    p[1:, 0] = q[:-1, 0]
+    b = ((q - p) % 65536).astype("<u2").view("u1").reshape(-1, 2)
+    path.write_bytes(gzip.compress(b[:, 0].tobytes() + b[:, 1].tobytes(), 9, mtime=0))
     return {"offset": lo, "scale": scale}
 
 
@@ -162,9 +169,9 @@ def main():
     (area.out / "pilot_height.bin").write_bytes(np.ascontiguousarray(h).tobytes())
     (area.out / "pilot_backdrop.bin").write_bytes(np.ascontiguousarray(b).tobytes())
     (area.out / "pilot_mask.bin").write_bytes(np.ascontiguousarray(towns).tobytes())
-    # Half-size copies for the web app (the pilot keeps reading the Float32 files).
-    u16 = {"height": write_u16(h, area.out / "pilot_height.u16"),
-           "backdrop": write_u16(b, area.out / "pilot_backdrop.u16")}
+    (area.out / "pilot_mask.u8z").write_bytes(gzip.compress(np.ascontiguousarray(towns).tobytes(), 9, mtime=0))
+    u16 = {"height": write_u16z(h, area.out / "pilot_height.u16z"),
+           "backdrop": write_u16z(b, area.out / "pilot_backdrop.u16z")}
 
     rows, cols, res = h.shape[0], h.shape[1], detail["spacing"]
 
@@ -217,7 +224,7 @@ def main():
         **detail,
         "backdrop": back,
         "format": "Float32 little-endian, row-major, row 0 = north (min z); mask Uint8, 1 = built-up",
-        "u16": u16,  # pilot_height.u16 and pilot_backdrop.u16: height = offset + value * scale
+        "u16": u16,  # for the .u16z grids
         "heights": "metres above CGVD2013; sea level = 0",
         "crs": "EPSG:26910",
         "origin": {"lon": area.origin[0], "lat": area.origin[1],

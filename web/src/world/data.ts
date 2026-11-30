@@ -69,25 +69,26 @@ export async function loadData() {
     if (!r.ok) throw new Error(`${DATA}${name}: HTTP ${r.status}`);
     return r;
   });
+  const gunzip = (name: string) => get(name).then(r =>
+    new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b => new Uint8Array(b));
   // Everything is requested at once (the lidar window too), so a slow connection waits once.
   type LidarMeta = { width: number; height: number; spacing: number; minX: number; minZ: number; u16: U16 };
   const lidar = LIDAR_ON ? Promise.all([
     get('pilot_lidar.json').then(r => r.json() as Promise<LidarMeta>),
-    get('pilot_lidar.u16').then(r => r.arrayBuffer())
+    gunzip('pilot_lidar.u16z')
   ]) : null;
-  const [meta, hBuf, bBuf, mBuf] = await Promise.all([
+  const [meta, hBuf, bBuf, MASK] = await Promise.all([
     get('pilot_height.json').then(r => r.json() as Promise<AreaMeta>),
-    get('pilot_height.u16').then(r => r.arrayBuffer()),
-    get('pilot_backdrop.u16').then(r => r.arrayBuffer()),
-    get('pilot_mask.bin').then(r => r.arrayBuffer())
+    gunzip('pilot_height.u16z'),
+    gunzip('pilot_backdrop.u16z'),
+    gunzip('pilot_mask.u8z')
   ]);
   if (!meta.u16) throw new Error(`${DATA}pilot_height.json has no "u16" entry: re-run tools/export_pilot.py`);
   const NX = meta.width, NZ = meta.height, DX = meta.spacing;
-  const H = fromU16(hBuf, meta.u16.height), MASK = new Uint8Array(mBuf);
-  if (H.length !== NX * NZ || MASK.length !== NX * NZ) throw new Error(`detail grid size mismatch (${H.length}, ${MASK.length}, expected ${NX * NZ})`);
+  if (MASK.length !== NX * NZ) throw new Error(`mask size ${MASK.length}, expected ${NX * NZ}`);
+  const H = fromU16z(hBuf, NX, NZ, meta.u16.height);
   const b = meta.backdrop;
-  const BG: Grid = { nx: b.width, nz: b.height, dx: b.spacing, minX: b.minX, minZ: b.minZ, h: fromU16(bBuf, meta.u16.backdrop) };
-  if (BG.h.length !== BG.nx * BG.nz) throw new Error('backdrop grid size mismatch');
+  const BG: Grid = { nx: b.width, nz: b.height, dx: b.spacing, minX: b.minX, minZ: b.minZ, h: fromU16z(bBuf, b.width, b.height, meta.u16.backdrop) };
   // Sink the backdrop's outer edge into the sea so the world has no walls.
   for (let r = 0; r < BG.nz; r++) for (let c = 0; c < BG.nx; c++) {
     const d = Math.min(c, BG.nx - 1 - c, r, BG.nz - 1 - r) * BG.dx;
@@ -107,14 +108,25 @@ export async function loadData() {
   geo.seabed = seabed; geo.mask = MASK; geo.backdrop = BG; geo.meta = meta;
   if (lidar) {
     const [lm, lb] = await lidar;
-    geo.lidar = { nx: lm.width, nz: lm.height, dx: lm.spacing, minX: lm.minX, minZ: lm.minZ, h: fromU16(lb, lm.u16) };
+    geo.lidar = { nx: lm.width, nz: lm.height, dx: lm.spacing, minX: lm.minX, minZ: lm.minZ, h: fromU16z(lb, lm.width, lm.height, lm.u16) };
   }
 }
 
-// Heights are downloaded as Uint16 (half the size of Float32): height = offset + value * scale.
 type U16 = { offset: number; scale: number };
-function fromU16(buf: ArrayBuffer, { offset, scale }: U16) {
-  const u = new Uint16Array(buf), h = new Float32Array(u.length);
-  for (let i = 0; i < u.length; i++) h[i] = offset + u[i] * scale;
+/**
+ * Heights from a gunzipped .u16z grid (tools/export_pilot.py write_u16z): low bytes, then high
+ * bytes, of each step minus left + up - upper-left, mod 65536; height = offset + step * scale.
+ */
+function fromU16z(bytes: Uint8Array, nx: number, nz: number, { offset, scale }: U16) {
+  const n = nx * nz;
+  if (bytes.length !== 2 * n) throw new Error(`height grid has ${bytes.length} bytes, expected ${2 * n}`);
+  const q = new Uint16Array(n), h = new Float32Array(n);
+  for (let r = 0, i = 0; r < nz; r++) {
+    for (let c = 0; c < nx; c++, i++) {
+      const p = r && c ? q[i - 1] + q[i - nx] - q[i - nx - 1] : c ? q[i - 1] : r ? q[i - nx] : 0;
+      q[i] = (p + (bytes[i] | bytes[n + i] << 8)) & 0xffff;
+      h[i] = offset + q[i] * scale;
+    }
+  }
   return h;
 }
