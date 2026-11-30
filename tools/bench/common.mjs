@@ -30,6 +30,8 @@ function hyprlandArgs() {
   if (!WS || !process.env.HYPRLAND_INSTANCE_SIGNATURE) return [];
   try {
     execFileSync('hyprctl', ['eval', `hl.window_rule({ match = { class = "^howe-bench$" }, workspace = "${WS} silent", no_initial_focus = true, render_unfocused = true })`]);
+    // only render_unfocused windows use it
+    execFileSync('hyprctl', ['eval', 'hl.config({ misc = { render_unfocused_fps = 120 } })']);
   } catch { return []; }
   return BROWSER === 'chrome' ? ['--class=howe-bench'] : ['--name', 'howe-bench'];
 }
