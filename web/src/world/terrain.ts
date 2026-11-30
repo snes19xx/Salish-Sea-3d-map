@@ -6,13 +6,14 @@
 // One material per grid so each has its own uHole (an xz rectangle not drawn; empty for the
 // detail grid); the shared lighting uniforms in U stay shared.
 import * as THREE from 'three';
-import { U, beforeRenderHooks, passes, scene } from '../core/renderer';
+import { U, beforeRenderHooks, passes, renderer, scene } from '../core/renderer';
 import { params } from '../core/util';
 import { BACK_DROP, geo, type Grid } from './data';
 import NOISE from '../shaders/noise.glsl?raw';
 import SKY_COMMON from '../shaders/sky_common.glsl?raw';
 import terrainVert from '../shaders/terrain.vert?raw';
 import terrainFrag from '../shaders/terrain.frag?raw';
+import bakeTerrainFrag from '../shaders/terrain_bake.frag?raw';
 
 // Rock and pebble photo textures (Poly Haven, CC0, 1k) for close-up ground, shared by every grid.
 const loader = new THREE.TextureLoader();
@@ -119,22 +120,49 @@ function patchShape() {
 }
 const shape = patchShape();
 
-// Terrain for a grid, using every stride-th sample. heightAt(x, z, h) may adjust each sample;
-// patches entirely inside hole are never drawn.
-function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x: number, z: number, h: number) => number) | null, renderOrder: number) {
-  const SX = Math.floor((g.nx - 1) / stride), SZ = Math.floor((g.nz - 1) / stride);
-  const step = stride * g.dx;
-  const MX = SX + 1, MZ = SZ + 1;
-  const mh = new Float32Array(MX * MZ);
-  for (let r = 0; r < MZ; r++) for (let c = 0; c < MX; c++) {
-    const h = g.h[(r * stride) * g.nx + c * stride];
-    mh[r * MX + c] = heightAt ? heightAt(g.minX + c * step, g.minZ + r * step, h) : h;
+/**
+ * tTerrain for an MX x MZ height grid: height, normal x and z (y is rebuilt in the shader) and
+ * cavity per sample. Computed on the GPU where float render targets exist (?terrainbake=cpu forces
+ * the CPU), which also uploads a quarter of the data.
+ */
+function terrainTexture(mh: Float32Array, MX: number, MZ: number, step: number, cavScale: number): THREE.Texture {
+  if (params.get('terrainbake') === 'cpu' || !renderer.extensions.has('EXT_color_buffer_float')) {
+    return terrainTextureCpu(mh, MX, MZ, step, cavScale);
   }
-  // Texture: height, then the normal from central differences over the whole grid (x and z; y is
-  // rebuilt in the shader), then cavity (local hollowness, which darkens gullies; scaled to the
-  // demo's 37.5 m spacing).
+  const heights = new THREE.DataTexture(mh, MX, MZ, THREE.RedFormat, THREE.FloatType);
+  heights.minFilter = heights.magFilter = THREE.NearestFilter;
+  heights.needsUpdate = true;
+  const rt = new THREE.WebGLRenderTarget(MX, MZ, {
+    type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+    depthBuffer: false, generateMipmaps: false
+  });
+  BAKE.material.uniforms.tH.value = heights;
+  BAKE.material.uniforms.uStep.value = step;
+  BAKE.material.uniforms.uCav.value = cavScale;
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt);
+  renderer.render(BAKE.scene, BAKE.camera);
+  renderer.setRenderTarget(prev);
+  heights.dispose();
+  return rt.texture;
+}
+const BAKE = (() => {
+  const material = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { tH: { value: null as THREE.Texture | null }, uStep: { value: 1 }, uCav: { value: 1 } },
+    vertexShader: 'in vec3 position;\nvoid main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: bakeTerrainFrag, depthTest: false, depthWrite: false
+  });
+  // one triangle over the whole target
+  const tri = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const mesh = new THREE.Mesh(tri, material);
+  mesh.frustumCulled = false;
+  const scene = new THREE.Scene().add(mesh);
+  return { material, scene, camera: new THREE.Camera() };
+})();
+
+function terrainTextureCpu(mh: Float32Array, MX: number, MZ: number, step: number, cavScale: number) {
   const tex = new Float32Array(MX * MZ * 4);
-  const cavScale = 25 * Math.max(1, stride * g.dx / 37.5);
   for (let r = 0; r < MZ; r++) for (let c = 0; c < MX; c++) {
     const c0 = Math.max(c - 1, 0), c1 = Math.min(c + 1, MX - 1), r0 = Math.max(r - 1, 0), r1 = Math.min(r + 1, MZ - 1);
     const gx = (mh[r * MX + c1] - mh[r * MX + c0]) / ((c1 - c0) * step);
@@ -151,6 +179,22 @@ function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x
   const map = new THREE.DataTexture(tex, MX, MZ, THREE.RGBAFormat, THREE.FloatType);
   map.minFilter = map.magFilter = THREE.NearestFilter;
   map.needsUpdate = true;
+  return map;
+}
+
+// Terrain for a grid, using every stride-th sample. heightAt(x, z, h) may adjust each sample;
+// patches entirely inside hole are never drawn.
+function terrainMesh(g: Grid, stride: number, hole: THREE.Vector4, heightAt: ((x: number, z: number, h: number) => number) | null, renderOrder: number) {
+  const SX = Math.floor((g.nx - 1) / stride), SZ = Math.floor((g.nz - 1) / stride);
+  const step = stride * g.dx;
+  const MX = SX + 1, MZ = SZ + 1;
+  const mh = new Float32Array(MX * MZ);
+  for (let r = 0; r < MZ; r++) for (let c = 0; c < MX; c++) {
+    const h = g.h[(r * stride) * g.nx + c * stride];
+    mh[r * MX + c] = heightAt ? heightAt(g.minX + c * step, g.minZ + r * step, h) : h;
+  }
+  // Cavity (local hollowness, which darkens gullies) is scaled to the demo's 37.5 m spacing.
+  const map = terrainTexture(mh, MX, MZ, step, 25 * Math.max(1, step / 37.5));
 
   // Quadtree levels: a node at level L covers PATCH << L cells and is drawn with every (1 << L)-th
   // sample. Each level keeps its nodes' lowest and highest ground, for culling and distance.
