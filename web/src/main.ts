@@ -1,4 +1,5 @@
 // Sunshine Coast 3D: start-up and the frame loop.
+import './world/data'; // first: starts the downloads
 import './style.css';
 import { loadBoat, updateBoatShadow } from './boat/boat';
 import { updateChase } from './boat/chase';

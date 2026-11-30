@@ -71,14 +71,17 @@ const get = (name: string) => fetch(DATA + name).then(r => {
 const gunzip = (name: string) => get(name).then(r =>
   new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then(b => new Uint8Array(b));
 
+// Requested as this module loads (main.ts imports it first), not after the renderer's set-up.
+const firstFrameData = Promise.all([
+  get('pilot_height.json').then(r => r.json() as Promise<AreaMeta>),
+  gunzip('pilot_height.u16z'),
+  gunzip('pilot_backdrop.u16z'),
+  gunzip('pilot_mask.u8z')
+]);
+
 /** The grids the first frame needs: detail, backdrop, mask and the area's metadata. */
 export async function loadData() {
-  const [meta, hBuf, bBuf, MASK] = await Promise.all([
-    get('pilot_height.json').then(r => r.json() as Promise<AreaMeta>),
-    gunzip('pilot_height.u16z'),
-    gunzip('pilot_backdrop.u16z'),
-    gunzip('pilot_mask.u8z')
-  ]);
+  const [meta, hBuf, bBuf, MASK] = await firstFrameData;
   if (!meta.u16) throw new Error(`${DATA}pilot_height.json has no "u16" entry: re-run tools/export_pilot.py`);
   const NX = meta.width, NZ = meta.height, DX = meta.spacing;
   if (MASK.length !== NX * NZ) throw new Error(`mask size ${MASK.length}, expected ${NX * NZ}`);
