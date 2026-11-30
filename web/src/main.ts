@@ -78,7 +78,6 @@ const applyDetail = () => { U.uDetail.value = quality.detail ? 1 : 0; };
 onQualityChange(() => { resetDynRes(false); resize(); applyDetail(); applyForestQuality(); });
 applyDetail();
 wireControls();
-loadBoat();
 resize();
 updateSky();
 setMode('fly');
@@ -94,6 +93,7 @@ loadData().then(() => {
       last = performance.now();
       resetDynRes(); // start its clock now, not during loading
       requestAnimationFrame(frame);
+      loadBoat();
       loadGroundTextures();
       loadLidar().then(found => {
         if (!found) return;
