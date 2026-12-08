@@ -54,7 +54,9 @@ export async function launchBrowser() {
 export function pilotUrl(query = '') {
   // views use howe coordinates
   const area = /(^|&)area=/.test(query) ? '' : `&area=${process.env.AREA || 'howe'}`;
-  return `${BASE}${PAGE}?debug${area}${query ? '&' + query : ''}`;
+  // Flyover, not the default Peaks drone, unless the query picks a mode.
+  const mode = /(^|&)mode=/.test(query) ? '' : '&mode=fly';
+  return `${BASE}${PAGE}?debug${area}${mode}${query ? '&' + query : ''}`;
 }
 
 export async function openPilot(query = '') {

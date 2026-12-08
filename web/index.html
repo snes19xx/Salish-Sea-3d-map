@@ -19,7 +19,8 @@
     <!-- Filled from the area's starts once it loads. -->
     <nav class="modes areas" id="areas" aria-label="Jump to" hidden></nav>
     <nav class="modes" aria-label="View">
-      <button id="mode-fly" type="button" aria-pressed="true">Flyover</button>
+      <button id="mode-peaks" type="button" aria-pressed="true">Peaks</button>
+      <button id="mode-fly" type="button" aria-pressed="false">Flyover</button>
       <button id="mode-sail" type="button" aria-pressed="false">Sail</button>
     </nav>
   </div>
@@ -50,13 +51,6 @@
       <div class="seg" id="trees" role="group" aria-labelledby="trees-name">
         <button type="button" data-style="mixed" aria-pressed="false">On</button>
         <button type="button" data-style="off" aria-pressed="false">Off</button>
-      </div>
-    </div>
-    <div class="field route-field" id="route-field" hidden>
-      <span class="name" id="route-name">Route</span>
-      <div class="seg" id="route" role="group" aria-labelledby="route-name">
-        <button type="button" data-route="shore" aria-pressed="true">Shore</button>
-        <button type="button" data-route="peaks" aria-pressed="false">Peaks</button>
       </div>
     </div>
     <div class="field">

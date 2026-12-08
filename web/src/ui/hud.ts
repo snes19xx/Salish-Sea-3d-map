@@ -5,38 +5,39 @@ import { look } from '../core/input';
 import { stage } from '../core/renderer';
 import { state, view, type Mode } from '../core/state';
 import { $, angDiff, compass } from '../core/util';
-import { currentRoute, hasPeaks, setRoute, type Route } from '../flyover/path';
+import { setRoute } from '../flyover/path';
 import { sampleH, type AreaMeta } from '../world/data';
 import { setAttr, setText } from './dom';
 import { mapMark, sailTo, updateMap } from './map';
 
 const coarse = matchMedia('(pointer: coarse)').matches;
 
+const HINTS: Record<Mode, string> = {
+  peaks: 'Scroll to zoom, drag to move, click to fly there and take over.',
+  fly: 'Scroll to zoom, drag to move, click to fly there; T returns to the tour.',
+  sail: 'Scroll to zoom, drag to move, click open water to sail there.'
+};
+const SAIL_KEYS = $('#keys').innerHTML;
+const DRONE_KEYS = '<span><kbd>A</kbd> <kbd>D</kbd> turn</span><span><kbd>W</kbd> <kbd>S</kbd> climb, dive</span><span><kbd>B</kbd> hold to boost</span><span>Click to fly there</span><span><kbd>T</kbd> back to the tour</span><span><kbd>M</kbd> chart</span>';
+
+/** Peaks (the drone over the mountains), Flyover (the shore tour) or Sail. */
 export function setMode(m: Mode) {
+  const wasSail = state.mode === 'sail';
   state.mode = m;
-  $('#mode-fly').setAttribute('aria-pressed', String(m === 'fly'));
-  $('#mode-sail').setAttribute('aria-pressed', String(m === 'sail'));
+  for (const k of ['peaks', 'fly', 'sail'] as const) $(`#mode-${k}`).setAttribute('aria-pressed', String(m === k));
   $('#inst').hidden = false;
-  $('#bigmap-hint').textContent = m === 'sail' ? 'Scroll to zoom, drag to move, click open water to sail there.' : 'Scroll to zoom, drag to move, click to fly there; T returns to the tour.';
+  $('#bigmap-hint').textContent = HINTS[m];
   $('#rudder').hidden = !(m === 'sail' && coarse);
-  $('#keys').hidden = m !== 'sail'; // only sailing keys need explaining
+  $('#keys').hidden = m === 'fly';
+  $('#keys').innerHTML = m === 'sail' ? SAIL_KEYS : DRONE_KEYS;
   stage.classList.toggle('sailing', m === 'sail');
   look.yaw = 0; look.pitch = 0;
   if (m === 'sail') look.dist = chaseView.dist;
-  view.camInit = false;
+  if (m !== 'sail') setRoute(m === 'peaks' ? 'peaks' : 'shore');
+  // Between the two airborne modes the camera flies across; to or from the boat it cuts.
+  if (m === 'sail' || wasSail) view.camInit = false;
 }
-$('#mode-fly').addEventListener('click', () => setMode('fly'));
-// Flyover route: along the shore, or over the peaks.
-export function showRoute() {
-  $('#route-field').hidden = !hasPeaks();
-  document.querySelectorAll<HTMLElement>('#route button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.route === currentRoute())));
-}
-document.querySelectorAll<HTMLElement>('#route button').forEach(b => b.addEventListener('click', () => {
-  if (state.mode !== 'fly') setMode('fly');
-  setRoute(b.dataset.route as Route);
-  showRoute();
-}));
-$('#mode-sail').addEventListener('click', () => setMode('sail'));
+for (const k of ['peaks', 'fly', 'sail'] as const) $(`#mode-${k}`).addEventListener('click', () => setMode(k));
 
 let starts: NonNullable<AreaMeta['starts']> = [], startButtons: HTMLButtonElement[] = [], nearStart = -1;
 
@@ -96,5 +97,4 @@ export function showAreaInfo(meta: AreaMeta) {
   $('#b-note').textContent = meta.note;
   document.title = `${meta.title}, Sunshine Coast`;
   buildStarts(meta.starts ?? []);
-  showRoute();
 }

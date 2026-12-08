@@ -8,7 +8,7 @@
    it, redrawing the patch only when the centre nears its edge or the zoom changes.
    Chart (M, or a click on the minimap): the whole area in a large panel. Scroll zooms about the
    cursor, drag moves it. In Sail mode a click on open water sails the boat there (fast travel);
-   in Flyover a click anywhere flies the camera there. */
+   in the air a click anywhere flies the camera there. */
 import { inSailingBounds, sail } from '../boat/sailing';
 import { camera } from '../core/renderer';
 import { state, view } from '../core/state';
@@ -266,7 +266,7 @@ BIGMAP.view.addEventListener('pointerdown', e => {
 });
 BIGMAP.view.addEventListener('pointermove', e => {
   const d = BIGMAP.drag;
-  if (!d) { const [x, z] = bigMapWorld(e); BIGMAP.view.classList.toggle('target', state.mode === 'fly' ? onMap(x, z) : canSailTo(x, z)); return; }
+  if (!d) { const [x, z] = bigMapWorld(e); BIGMAP.view.classList.toggle('target', state.mode !== 'sail' ? onMap(x, z) : canSailTo(x, z)); return; }
   const dx = e.clientX - d.x, dy = e.clientY - d.y;
   d.moved += Math.abs(dx) + Math.abs(dy); d.x = e.clientX; d.y = e.clientY;
   if (d.moved < 4) return; // still a click
@@ -279,7 +279,7 @@ BIGMAP.view.addEventListener('pointerup', e => {
   BIGMAP.drag = null; BIGMAP.view.classList.remove('dragging');
   if (!d || d.moved >= 4) return;
   const [x, z] = bigMapWorld(e);
-  if (state.mode === 'fly') { if (onMap(x, z)) { flyTo(x, z); toggleBigMap(false); } } else if (canSailTo(x, z)) sailTo(x, z);
+  if (state.mode !== 'sail') { if (onMap(x, z)) { flyTo(x, z); toggleBigMap(false); } } else if (canSailTo(x, z)) sailTo(x, z);
 });
 BIGMAP.view.addEventListener('pointercancel', () => { BIGMAP.drag = null; BIGMAP.view.classList.remove('dragging'); });
 $('#bigmap-close').addEventListener('click', () => toggleBigMap(false));

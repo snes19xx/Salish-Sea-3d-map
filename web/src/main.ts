@@ -46,11 +46,11 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; elapsed += dt;
   U.uTime.value = elapsed;
   updateSail(dt, elapsed);
-  if (state.mode === 'fly') updateFly(dt); else updateChase(dt);
+  if (state.mode !== 'sail') updateFly(dt); else updateChase(dt);
   updateStarts(camera.position.x, camera.position.z);
   camera.updateMatrixWorld();
   updateInstruments();
-  hideForest(state.mode === 'fly' && treesOff());
+  hideForest(state.mode !== 'sail' && treesOff());
   updateForest(camera.position);
   dome.position.copy(camera.position);
   water.position.set(camera.position.x, 0, camera.position.z);
@@ -73,16 +73,16 @@ addEventListener('keydown', e => {
   if (k === 'e' && state.mode === 'sail') toggleMotor();
   if (k === 'm' && !e.repeat) toggleBigMap();
   if (e.key === 'Escape' && BIGMAP.open) toggleBigMap(false);
-  if (k === 't' && state.mode === 'fly') flyBack();
+  if (k === 't' && state.mode !== 'sail') flyBack();
   if (e.key === '`' && !e.repeat) toggleGui();
 });
 
-// In Flyover a click on the scene (not a drag) flies there.
+// In the air a click on the scene (not a drag) flies there.
 let press: { x: number; y: number; t: number } | null = null;
 canvas.addEventListener('pointerdown', e => { press = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 canvas.addEventListener('pointerup', e => {
   const p = press; press = null;
-  if (!p || state.mode !== 'fly' || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5 || performance.now() - p.t > 400) return;
+  if (!p || state.mode === 'sail' || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5 || performance.now() - p.t > 400) return;
   const r = canvas.getBoundingClientRect();
   const hit = groundAt((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   if (hit) flyTo(hit[0], hit[1]);
@@ -94,7 +94,8 @@ applyDetail();
 wireControls();
 resize();
 updateSky();
-setMode('fly');
+state.mode = (['peaks', 'fly', 'sail'] as const).find(m => m === params.get('mode')) ?? 'peaks';
+setMode(state.mode);
 if (params.has('debug')) exposeDebugHook();
 if (params.has('gui')) toggleGui();
 

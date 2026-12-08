@@ -1,12 +1,11 @@
-// The flyover: closed splines lifted to clear the ground, and the title camera that flies along
-// one looking ahead. The shore loop runs through the area's waypoints (pilot_height.json); the
-// peaks loop is built here from the labelled peaks. A click on the chart or the scene leaves the
-// loop: the camera flies to the spot and circles it until flyBack() returns it to the loop where
-// it left off.
+// The airborne cameras. Flyover tours the shore loop (the area's waypoints, pilot_height.json);
+// Peaks tours a loop built here from the labelled peaks until a flight key hands over the drone.
+// A click on the chart or the scene flies to the spot: Flyover circles it until flyBack()
+// returns to the loop, the drone carries on from there under your control.
 import * as THREE from 'three';
-import { look } from '../core/input';
+import { keys, look } from '../core/input';
 import { camera } from '../core/renderer';
-import { view } from '../core/state';
+import { state, view } from '../core/state';
 import { lerp, smooth } from '../core/util';
 import { sampleH, type AreaMeta } from '../world/data';
 
@@ -59,11 +58,11 @@ export function buildPath(meta: AreaMeta) {
   loops.shore = makeLoop(meta.flyover, 55, flyTuning.speed);
   const peaks = peakPoints(meta.labels);
   if (peaks) loops.peaks = makeLoop(peaks, 180, 140); else delete loops.peaks;
-  route = 'shore'; loop = loops.shore;
+  route = state.mode === 'peaks' && loops.peaks ? 'peaks' : 'shore'; loop = loops[route]!;
+  view.flyU = route === 'peaks' ? 0 : view.flyU;
+  bounds = [meta.minX, meta.minZ, meta.minX + (meta.width - 1) * meta.spacing, meta.minZ + (meta.height - 1) * meta.spacing];
   fly.phase = 'tour';
 }
-export const hasPeaks = () => !!loops.peaks;
-export const currentRoute = () => route;
 const loopSpeed = () => route === 'shore' ? flyTuning.speed : loop.speed;
 function pathAt(u: number, out: THREE.Vector3) {
   u = ((u % 1) + 1) % 1;
@@ -77,19 +76,19 @@ function pathAt(u: number, out: THREE.Vector3) {
 const CIRCLE_R = 1100, CIRCLE_SPEED = 38; // m, m/s
 const FN = 160; // flight samples
 const fly = {
-  phase: 'tour' as 'tour' | 'flight' | 'circle',
-  next: 'circle' as 'circle' | 'tour',
+  phase: 'tour' as 'tour' | 'flight' | 'circle' | 'drone',
+  next: 'circle' as 'circle' | 'tour' | 'drone',
   pts: Array.from({ length: FN + 1 }, () => new THREE.Vector3()), cum: new Float32Array(FN + 1),
   t: 0, dur: 1, m0: 0, m1: 0, look0: new THREE.Vector3(),
   cx: 0, cy: 0, cz: 0, h: 0, ang: 0, dir: 1
 };
 const vel = new THREE.Vector3(), prevPos = new THREE.Vector3();
 
-function startFlight(end: THREE.Vector3, endDir: THREE.Vector3, endSpeed: number, next: 'circle' | 'tour') {
+function startFlight(end: THREE.Vector3, endDir: THREE.Vector3, endSpeed: number, next: typeof fly.next) {
   const p0 = camera.position, v0 = vel.length();
   const d0 = v0 > 2 ? vel.clone().divideScalar(v0) : camera.getWorldDirection(new THREE.Vector3());
   d0.y = 0; d0.normalize();
-  const k = Math.min(p0.distanceTo(end) / 3, 1500);
+  const k = Math.min(Math.max(p0.distanceTo(end) / 3, 500), 1500);
   const c1 = p0.clone().addScaledVector(d0, k), c2 = end.clone().addScaledVector(endDir, -k);
   c1.y = p0.y; c2.y = end.y;
   const P = fly.pts, need = new Float32Array(FN + 1);
@@ -130,8 +129,9 @@ function circlePos(ang: number, out: THREE.Vector3) {
   return out.set(fly.cx + Math.sin(ang) * CIRCLE_R, fly.h, fly.cz - Math.cos(ang) * CIRCLE_R);
 }
 
-/** Fly the camera to (x, z) and circle it. */
+/** Fly the camera to (x, z): Flyover circles it, the drone flies on over it. */
 export function flyTo(x: number, z: number) {
+  if (state.mode === 'peaks') { droneTo(x, z); return; }
   const g = Math.max(sampleH(x, z), 0);
   let ring = 0;
   for (let i = 0; i < 48; i++) {
@@ -152,28 +152,107 @@ export function flyTo(x: number, z: number) {
 export function flyBack() {
   if (fly.phase !== 'tour') rejoin();
 }
+// Where to join loop l from the camera's present course: a point in front, not too close, where
+// the loop runs the way the camera is going.
+function joinAhead(l: Loop) {
+  const v = vel.lengthSq() > 4 ? vel : camera.getWorldDirection(new THREE.Vector3());
+  const hl = Math.hypot(v.x, v.z) || 1, hx = v.x / hl, hz = v.z / hl, c = camera.position;
+  let best = 0, bs = Infinity;
+  for (let i = 0; i < PS; i += 5) {
+    const p = l.pts[i], q = l.pts[(i + 5) % PS], dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1;
+    const tl = Math.hypot(q.x - p.x, q.z - p.z) || 1, along = ((q.x - p.x) * hx + (q.z - p.z) * hz) / tl;
+    const front = (dx * hx + dz * hz) / d;
+    const score = d * (1.6 - along) * (front > 0.3 ? 1 : 4) + Math.max(0, 1000 - d) * 3;
+    if (score < bs) { bs = score; best = i; }
+  }
+  return best / PS;
+}
 function rejoin() {
+  if (fly.phase === 'drone') view.flyU = joinAhead(loop);
   const end = pathAt(view.flyU, new THREE.Vector3()), dir = pathAt(view.flyU + 50 / loop.len, new THREE.Vector3()).sub(end);
   dir.y = 0;
   startFlight(end, dir.normalize(), loopSpeed(), 'tour');
 }
-/** Fly over to the other loop, joining it where it was left (or at its point nearest the camera
- *  the first time). */
+/** Fly over to the other loop, joining it where it was left (the first time, or from the drone,
+ *  somewhere ahead). */
 export function setRoute(r: Route) {
   const to = loops[r];
-  if (!to || r === route) return;
+  if (!to) return;
+  if (r === route) { if (fly.phase === 'drone' && r === 'shore') rejoin(); return; }
   loop.u = view.flyU;
-  if (!to.u) {
-    let best = 0, bd = Infinity;
-    for (let i = 0; i < PS; i += 10) { const d = to.pts[i].distanceToSquared(camera.position); if (d < bd) { bd = d; best = i; } }
-    to.u = best / PS;
-  }
+  if (!to.u) to.u = joinAhead(to);
   route = r; loop = to; view.flyU = to.u;
   rejoin();
 }
-/** Off the loop, or on one too high and fast for the trees to keep up. */
-export const treesOff = () => fly.phase !== 'tour' || route === 'peaks';
+/** Trees are off while the camera is high or fast enough to outrun them: on flights, circling, on
+ *  the peaks loop, and when the drone is over 500 m above the ground. */
+export function treesOff() {
+  if (fly.phase !== 'drone') return fly.phase !== 'tour' || route === 'peaks';
+  const clear = drone.pos.y - Math.max(sampleH(drone.pos.x, drone.pos.z), 0);
+  if (clear < 450) drone.low = true; else if (clear > 550) drone.low = false;
+  return !drone.low;
+}
+
+/* The drone. It always flies forward; A/D (or the arrows) turn, W/S climb and dive, B boosts. It
+   keeps 30 m over the ground, climbing early for rising ground ahead, and turns back near the
+   edge of the map. */
+const DRONE = { cruise: 80, boost: 240, climb: 45, turn: 0.7, floor: 30, ceiling: 4000 };
+const drone = { pos: new THREE.Vector3(), hdg: 0, speed: 80, vy: 0, roll: 0, low: false };
+let bounds: [number, number, number, number] = [0, 0, 0, 0];
+const droneInput = () => ({
+  steer: (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0),
+  climb: (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0),
+  boost: !!keys.b
+});
+const flightKey = () => { const k = droneInput(); return k.steer !== 0 || k.climb !== 0 || k.boost; };
+// Take the controls from wherever the camera is, keeping its motion.
+function takeOver() {
+  const v = vel.lengthSq() > 4 ? vel : camera.getWorldDirection(new THREE.Vector3());
+  drone.pos.copy(camera.position);
+  drone.hdg = Math.atan2(v.x, -v.z);
+  drone.speed = Math.min(DRONE.boost, Math.max(DRONE.cruise, Math.hypot(vel.x, vel.z)));
+  drone.vy = Math.max(-DRONE.climb, Math.min(DRONE.climb, vel.y));
+  fly.phase = 'drone';
+}
+// Autopilot to 200 m over the spot, arriving level and at cruise speed.
+function droneTo(x: number, z: number) {
+  let top = 0;
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; top = Math.max(top, sampleH(x + Math.sin(a) * 400, z - Math.cos(a) * 400)); }
+  const end = new THREE.Vector3(x, Math.max(top, sampleH(x, z), 0) + 200, z);
+  const dir = new THREE.Vector3(x - camera.position.x, 0, z - camera.position.z).normalize();
+  // Look over the spot to the ground 1.5 km beyond it.
+  Object.assign(fly, { cx: x + dir.x * 1500, cy: Math.max(sampleH(x + dir.x * 1500, z + dir.z * 1500), 0), cz: z + dir.z * 1500 });
+  startFlight(end, dir, DRONE.cruise, 'drone');
+}
+function updateDrone(dt: number) {
+  const k = droneInput(), d = drone, p = d.pos;
+  d.hdg += k.steer * DRONE.turn * dt;
+  // Near the edge, turn towards the middle of the map.
+  const [x0, z0, x1, z1] = bounds, m = 1500;
+  if (p.x < x0 + m || p.x > x1 - m || p.z < z0 + m || p.z > z1 - m) {
+    const toMid = Math.atan2((x0 + x1) / 2 - p.x, -((z0 + z1) / 2 - p.z));
+    const off = Math.atan2(Math.sin(toMid - d.hdg), Math.cos(toMid - d.hdg));
+    d.hdg += Math.max(-1, Math.min(1, off)) * 0.8 * dt;
+  }
+  d.speed = lerp(d.speed, k.boost ? DRONE.boost : DRONE.cruise, 1 - Math.exp(-dt * 1.5));
+  const sx = Math.sin(d.hdg), sz = -Math.cos(d.hdg);
+  let ahead = 0;
+  for (const f of [0, 0.5, 1, 2, 3]) ahead = Math.max(ahead, sampleH(p.x + sx * d.speed * f, p.z + sz * d.speed * f));
+  const floor = Math.max(ahead, 0) + DRONE.floor;
+  let vyT = k.climb * DRONE.climb * (k.boost ? 1.6 : 1);
+  if (p.y < floor + 60) vyT = Math.max(vyT, (floor + 60 - p.y) * 1.2);
+  d.vy = lerp(d.vy, vyT, 1 - Math.exp(-dt * 2));
+  p.x += sx * d.speed * dt; p.z += sz * d.speed * dt; p.y += d.vy * dt;
+  const ground = Math.max(sampleH(p.x, p.z), 0) + DRONE.floor;
+  if (p.y < ground) { p.y = ground; d.vy = Math.max(d.vy, 0); }
+  p.y = Math.min(p.y, DRONE.ceiling);
+  d.roll = lerp(d.roll, -k.steer * 0.22, 1 - Math.exp(-dt * 3));
+  const pitch = Math.atan2(d.vy, d.speed) * 0.8 - 0.1;
+  const want = tmpB.set(p.x + sx * Math.cos(pitch) * 300, p.y + Math.sin(pitch) * 300, p.z + sz * Math.cos(pitch) * 300);
+  aim(tmpA.copy(p), want, dt, true, d.roll);
+}
 export const offLoop = () => fly.phase !== 'tour';
+export const flyPhase = () => fly.phase;
 
 /** The ground (or water) under screen point (nx, ny) in -1..1, stepping along the view ray;
  *  null if the ray leaves the map without meeting it. */
@@ -211,7 +290,9 @@ function tourPose(u: number, pos: THREE.Vector3, want: THREE.Vector3) {
 // without lag, and eases back to straight ahead when let go.
 export function updateFly(dt: number) {
   prevPos.copy(camera.position);
-  if (fly.phase === 'flight') {
+  if (state.mode === 'peaks' && fly.phase !== 'drone' && flightKey()) takeOver();
+  if (fly.phase === 'drone') updateDrone(dt);
+  else if (fly.phase === 'flight') {
     fly.t = Math.min(1, fly.t + dt / fly.dur);
     const u = fly.t, u2 = u * u, u3 = u2 * u;
     const f = (u3 - 2 * u2 + u) * fly.m0 + (-2 * u3 + 3 * u2) + (u3 - u2) * fly.m1; // cubic Hermite
@@ -219,13 +300,20 @@ export function updateFly(dt: number) {
     // From the view it had, turn to the spot within about a second; back to the loop, look along
     // the flight and turn to the loop ahead over the second half.
     const ahead = flightAt(f + 0.01, tmpB).sub(tmpA).normalize();
+    // At most about 25 degrees up or down, even where the flight is mostly a climb.
+    const h = Math.hypot(ahead.x, ahead.z);
+    if (h < 0.9) {
+      if (h > 1e-3) { ahead.x *= 0.9 / h; ahead.z *= 0.9 / h; } else { ahead.x = fly.look0.x; ahead.z = fly.look0.z; }
+      ahead.y = Math.sign(ahead.y) * 0.42;
+      ahead.normalize();
+    }
     ahead.lerp(fly.look0, 1 - smooth(0, 0.25, u)).normalize();
-    if (fly.next === 'circle') goal.set(fly.cx, fly.cy, fly.cz).sub(tmpA).normalize();
+    if (fly.next !== 'tour') goal.set(fly.cx, fly.cy, fly.cz).sub(tmpA).normalize();
     else { tourPose(view.flyU, loopPos, goal); goal.sub(loopPos).normalize(); }
-    const w = fly.next === 'circle' ? smooth(0, Math.min(0.3, 1.2 / fly.dur), u) : smooth(0.35, 1, u);
+    const w = fly.next !== 'tour' ? smooth(0, Math.min(0.3, 1.2 / fly.dur), u) : smooth(0.35, 1, u);
     const want = tmpB.copy(ahead).multiplyScalar(1 - w).addScaledVector(goal, w).normalize().multiplyScalar(300).add(tmpA);
-    if (u >= 1) fly.phase = fly.next;
     aim(tmpA, want, dt, true);
+    if (u >= 1) { if (fly.next === 'drone') takeOver(); else fly.phase = fly.next; }
   } else if (fly.phase === 'circle') {
     fly.ang += fly.dir * CIRCLE_SPEED / CIRCLE_R * dt;
     aim(circlePos(fly.ang, tmpA), tmpB.set(fly.cx, fly.cy, fly.cz), dt, true);
@@ -239,7 +327,7 @@ export function updateFly(dt: number) {
 }
 // Off the loop the camera moves fast, so the smoothed target is carried along with it; on the
 // loop it stays put in the world.
-function aim(pos: THREE.Vector3, want: THREE.Vector3, dt: number, carry: boolean) {
+function aim(pos: THREE.Vector3, want: THREE.Vector3, dt: number, carry: boolean, roll = 0) {
   if (!look.dragging) { look.yaw *= Math.exp(-dt * 0.6); look.pitch *= Math.exp(-dt * 0.6); }
   if (carry && view.camInit) camTarget.add(tmpC.subVectors(pos, camera.position));
   camera.position.copy(pos);
@@ -248,4 +336,5 @@ function aim(pos: THREE.Vector3, want: THREE.Vector3, dt: number, carry: boolean
   camera.lookAt(camTarget);
   camera.rotateOnWorldAxis(Y_AXIS, -look.yaw);
   camera.rotateX(look.pitch);
+  if (roll) camera.rotateZ(roll);
 }
