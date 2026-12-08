@@ -248,7 +248,7 @@ AREAS["coast"] = Area(
     wind_from=AREAS["howe"].wind_from,
     wind_kn=AREAS["howe"].wind_kn,
     # Sechelt: reach on the southerly
-    starts=[("Howe Sound", *AREAS["howe"].boat), ("Sechelt", -123.752, 49.462, 280)],
+    starts=[("Howe Sound", *AREAS["howe"].boat), ("Sechelt", -123.7577, 49.4860, 0)],
 )
 
 
