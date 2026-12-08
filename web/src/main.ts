@@ -12,7 +12,7 @@ import { GPU, onQualityChange, quality } from './core/quality';
 import { U, camera, renderMain, resize, scene } from './core/renderer';
 import { state } from './core/state';
 import { $, params } from './core/util';
-import { buildPath, updateFly } from './flyover/path';
+import { buildPath, flyBack, updateFly } from './flyover/path';
 import { wireControls } from './ui/controls';
 import { setMode, showAreaInfo, toggleMotor, updateInstruments, updateStarts } from './ui/hud';
 import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
@@ -46,10 +46,10 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; elapsed += dt;
   U.uTime.value = elapsed;
   updateSail(dt, elapsed);
-  updateInstruments();
   if (state.mode === 'fly') updateFly(dt); else updateChase(dt);
   updateStarts(camera.position.x, camera.position.z);
   camera.updateMatrixWorld();
+  updateInstruments();
   updateForest(camera.position);
   dome.position.copy(camera.position);
   water.position.set(camera.position.x, 0, camera.position.z);
@@ -72,6 +72,7 @@ addEventListener('keydown', e => {
   if (k === 'e' && state.mode === 'sail') toggleMotor();
   if (k === 'm' && !e.repeat) toggleBigMap();
   if (e.key === 'Escape' && BIGMAP.open) toggleBigMap(false);
+  if (k === 't' && state.mode === 'fly') flyBack();
   if (e.key === '`' && !e.repeat) toggleGui();
 });
 

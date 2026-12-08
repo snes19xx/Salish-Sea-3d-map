@@ -7,7 +7,7 @@ import { state, view, type Mode } from '../core/state';
 import { $, angDiff, compass } from '../core/util';
 import { sampleH, type AreaMeta } from '../world/data';
 import { setAttr, setText } from './dom';
-import { sailTo, updateMap } from './map';
+import { mapMark, sailTo, updateMap } from './map';
 
 const coarse = matchMedia('(pointer: coarse)').matches;
 
@@ -15,7 +15,8 @@ export function setMode(m: Mode) {
   state.mode = m;
   $('#mode-fly').setAttribute('aria-pressed', String(m === 'fly'));
   $('#mode-sail').setAttribute('aria-pressed', String(m === 'sail'));
-  $('#inst').hidden = m !== 'sail';
+  $('#inst').hidden = false;
+  $('#bigmap-hint').textContent = m === 'sail' ? 'Scroll to zoom, drag to move, click open water to sail there.' : 'Scroll to zoom, drag to move, click to fly there; T returns to the tour.';
   $('#rudder').hidden = !(m === 'sail' && coarse);
   $('#keys').hidden = m !== 'sail'; // only sailing keys need explaining
   stage.classList.toggle('sailing', m === 'sail');
@@ -58,9 +59,13 @@ export function toggleMotor() {
 }
 $('#rud-m').addEventListener('click', () => toggleMotor());
 
-/** Heading, speed, wind, depth and point of sail, and the minimap (Sail mode only). */
+/** The minimap (around the camera in Flyover), and in Sail mode heading, speed, wind, depth and
+ *  point of sail. Runs after the camera has moved. */
 export function updateInstruments() {
-  if (state.mode !== 'sail') return; // the instruments are hidden
+  const [mx, mz, mh] = mapMark();
+  setAttr('#mapMark', 'transform', `rotate(${mh})`);
+  updateMap(mx, mz);
+  if (state.mode !== 'sail') return; // the readings are hidden
   const a = Math.abs(angDiff(sail.hdg, wind.from));
   const hdg = Math.round(sail.hdg) % 360;
   setText('#r-hdg', `${String(hdg).padStart(3, '0')}° ${compass(sail.hdg)}`);
@@ -69,9 +74,7 @@ export function updateInstruments() {
   const dep = -sampleH(sail.x, sail.z);
   setText('#r-dep', dep >= 299 ? '300+ m' : `${Math.max(0, dep).toFixed(0)} m`);
   setText('#r-pos', sail.boost ? 'Boost' : sail.motor ? 'Under power' : pointName(a));
-  setAttr('#boatMark', 'transform', `rotate(${hdg})`);
   setAttr('#windArrow', 'transform', `rotate(${wind.from.toFixed(0)})`);
-  updateMap();
 }
 
 /** The area's title, extent and data notes in the masthead and credits. */

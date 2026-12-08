@@ -62,14 +62,14 @@ button { font: inherit; color: inherit; }
 .panel { position: absolute; background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; color: var(--ink); }
 
 /* Time, weather, trees, labels and sources: a short, wide strip along the bottom left. One row
-   of controls, each named beside it, and the sources on one line underneath. In Sail mode it
-   stops short of the instrument panel and wraps instead of running under it. */
+   of controls, each named beside it, and the sources on one line underneath. It stops short
+   of the map panel and wraps instead of running under it. */
 .sky {
   bottom: 14px; left: max(14px, env(safe-area-inset-left)); max-width: min(1240px, calc(100% - 28px));
   padding: 0.45rem 0.85rem 0.4rem;
 }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.15rem; }
-.stage.sailing .sky { max-width: min(1240px, calc(100% - 28px - 314px)); }
+.stage .sky { max-width: min(1240px, calc(100% - 28px - 314px)); }
 .field { display: flex; align-items: center; gap: 0.55rem; }
 .field input[type=range] { width: 112px; }
 .field label, .field .name { font-size: 0.74rem; color: var(--ink2); white-space: nowrap; }
@@ -113,6 +113,11 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 9px; border-radius: 50
 .inst .wind-arrow { width: 0.75rem; height: 0.75rem; margin-left: 0.15rem; vertical-align: -0.1rem; }
 .hull { fill: var(--ink); stroke: #fff; stroke-width: 2.6; paint-order: stroke; }
 .course { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
+/* In Flyover the maps mark the camera, with its field of view, and show no readings. */
+.cone { fill: var(--accent); fill-opacity: 0.22; stroke: var(--accent); stroke-width: 1; }
+.eye { fill: var(--ink); stroke: #fff; stroke-width: 1.6; paint-order: stroke; }
+.stage.sailing .cam-mark, .stage:not(.sailing) .boat-mark { display: none; }
+.stage:not(.sailing) .inst dl, .stage:not(.sailing) .inst .pos { display: none; }
 /* Chart (M): the whole area in a large panel over the scene, same style as the minimap. */
 /* Between the masthead and the controls along the bottom, centred. */
 .bigmap {
@@ -126,7 +131,7 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 9px; border-radius: 50
 .bigmap .close:hover { color: var(--ink); }
 .bigmap kbd { font-family: var(--mono); font-size: 0.68rem; color: var(--ink); }
 .bigmap .view { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--rule); background: #dcdcdc; cursor: grab; touch-action: none; }
-.bigmap .view.water { cursor: crosshair; }
+.bigmap .view.target { cursor: crosshair; }
 .bigmap .view.dragging { cursor: grabbing; }
 .bigmap canvas, .bigmap .marks { position: absolute; inset: 0; width: 100%; height: 100%; }
 .bigmap .marks { pointer-events: none; }
@@ -162,7 +167,7 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 9px; border-radius: 50
 
 @media (max-width: 760px) {
   .sky .trees-field { display: none; }
-  .stage.sailing .sky { max-width: calc(100% - 28px); }
+  .stage .sky { max-width: calc(100% - 28px); }
   .mast .sub { display: none; }
   .keys { display: none; }
   .controls { gap: 0.5rem 1rem; }

@@ -5,7 +5,8 @@ import { BIGMAP, MAP, canSailTo, drawMapArea } from '../ui/map';
 import { setMode } from '../ui/hud';
 import { FOREST, setTreeStyle, setTreesShown } from '../world/trees';
 import { renderReflection } from '../world/water';
-import { geo } from '../world/data';
+import { geo, sampleH } from '../world/data';
+import { flyBack, flyTo, offLoop } from '../flyover/path';
 import { look } from './input';
 import { GPU, quality, setQuality } from './quality';
 import { dynRes } from './dynres';
@@ -16,7 +17,7 @@ export function exposeDebugHook() {
   (window as unknown as { pilot: unknown }).pilot = {
     look, sail, state, setMode, U, forest: FOREST, renderer, scene, camera, renderMain, renderReflection,
     map: MAP, bigmap: BIGMAP, canSailTo, drawMapArea, quality, setQuality, antiAlias, dynRes, currentRenderScale,
-    setRenderScale, gpu: GPU, geo,
+    setRenderScale, gpu: GPU, geo, sampleH, flyTo, flyBack, offLoop,
     setFly: (u: number) => { view.flyU = u; view.camInit = false; },
     /** Average milliseconds per frame (reflection + main pass), waiting for the GPU each frame. */
     bench(frames = 60) {

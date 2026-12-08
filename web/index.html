@@ -69,11 +69,17 @@
   <section class="panel inst" id="inst" hidden aria-label="Chart and instruments">
     <div class="chart" id="minimap" title="Scroll to zoom; click for the chart (M)">
       <canvas id="map" aria-hidden="true"></canvas>
-      <!-- The boat sits at the centre; its course line runs to the edge of the map. -->
+      <!-- The boat (or the camera, in Flyover) sits at the centre; the course line runs to the edge of the map. -->
       <svg class="boat" width="1" height="1" aria-hidden="true">
-        <g id="boatMark">
-          <line class="course" y1="-12" y2="-400"/>
-          <path class="hull" transform="scale(0.8)" d="M0 -13 C4.5 -6 4.6 5 3.3 11 L-3.3 11 C-4.6 5 -4.5 -6 0 -13 Z"/>
+        <g id="mapMark">
+          <g class="boat-mark">
+            <line class="course" y1="-12" y2="-400"/>
+            <path class="hull" transform="scale(0.8)" d="M0 -13 C4.5 -6 4.6 5 3.3 11 L-3.3 11 C-4.6 5 -4.5 -6 0 -13 Z"/>
+          </g>
+          <g class="cam-mark">
+            <path class="cone" d="M0 0 L-11 -26 A28 28 0 0 1 11 -26 Z"/>
+            <circle class="eye" r="3.2"/>
+          </g>
         </g>
       </svg>
       <!-- The map is north-up. -->
@@ -99,15 +105,21 @@
   <section class="panel bigmap" id="bigmap" hidden aria-label="Chart">
     <div class="head">
       <h2 id="bigmap-title">Chart</h2>
-      <p class="hint">Scroll to zoom, drag to move, click open water to sail there.</p>
+      <p class="hint" id="bigmap-hint">Scroll to zoom, drag to move, click open water to sail there.</p>
       <button type="button" class="close" id="bigmap-close">Close <kbd>M</kbd></button>
     </div>
     <div class="view" id="bigmap-view">
       <canvas id="bigmap-canvas" aria-hidden="true"></canvas>
       <svg class="marks" aria-hidden="true">
-        <g id="bigmapBoat">
-          <line class="course" y1="-12" y2="-60"/>
-          <path class="hull" d="M0 -13 C4.5 -6 4.6 5 3.3 11 L-3.3 11 C-4.6 5 -4.5 -6 0 -13 Z"/>
+        <g id="bigmapMark">
+          <g class="boat-mark">
+            <line class="course" y1="-12" y2="-60"/>
+            <path class="hull" d="M0 -13 C4.5 -6 4.6 5 3.3 11 L-3.3 11 C-4.6 5 -4.5 -6 0 -13 Z"/>
+          </g>
+          <g class="cam-mark">
+            <path class="cone" d="M0 0 L-11 -26 A28 28 0 0 1 11 -26 Z"/>
+            <circle class="eye" r="3.2"/>
+          </g>
         </g>
       </svg>
       <svg class="rose" viewBox="-17 -17 34 34" aria-hidden="true">

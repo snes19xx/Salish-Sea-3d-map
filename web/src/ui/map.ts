@@ -3,14 +3,17 @@
    with a white halo. pilot_map.json (tools/export_pilot.py) is turned into world-space paths once;
    every view draws those paths at its own scale, so the map stays sharp at any zoom. Labels are
    placed on top, nudged inside the edges and skipped where they would overlap a more important one.
-   Minimap: north-up around the boat; the scroll wheel zooms it. Rather than redraw the paths every
-   frame, it draws a patch three times its size around the boat and copies the view out of it,
-   redrawing the patch only when the boat nears its edge or the zoom changes.
+   Minimap: north-up around the boat (Sail) or the camera (Flyover); the scroll wheel zooms it.
+   It draws a patch three times its size around the centre and copies each frame's view out of
+   it, redrawing the patch only when the centre nears its edge or the zoom changes.
    Chart (M, or a click on the minimap): the whole area in a large panel. Scroll zooms about the
-   cursor, drag moves it, and a click on open water sails the boat there (fast travel). */
+   cursor, drag moves it. In Sail mode a click on open water sails the boat there (fast travel);
+   in Flyover a click anywhere flies the camera there. */
 import { inSailingBounds, sail } from '../boat/sailing';
+import { camera } from '../core/renderer';
 import { state, view } from '../core/state';
 import { $ } from '../core/util';
+import { flyTo } from '../flyover/path';
 import { DATA, sampleH } from '../world/data';
 import { resetForest } from '../world/trees';
 import { setAttr } from './dom';
@@ -45,7 +48,7 @@ export const MAP = {
   labels: [] as MapLabel[], extent: null as MapData['extent'] | null,
   view: mapView, ctx: mapView.getContext('2d')!, mpp: MAP_MPP,
   patch: null as { canvas: HTMLCanvasElement; gen: number; x0: number; z0: number; mpp: number } | null,
-  last: ''
+  last: '', cx: 0, cz: 0
 };
 
 export async function loadMap() {
@@ -146,21 +149,31 @@ new ResizeObserver(() => {
   if (w > 0 && h > 0 && (w !== v.width || h !== v.height)) { v.width = w; v.height = h; MAP.last = ''; }
 }).observe(MAP.view);
 
-export function updateMap() {
+/** What the maps mark: the boat in Sail mode, the camera in Flyover. World x, z and heading in
+ *  whole degrees. */
+export function mapMark(): [number, number, number] {
+  if (state.mode === 'sail') return [sail.x, sail.z, Math.round(sail.hdg) % 360];
+  const e = camera.matrixWorld.elements; // looks down its -z column
+  const hdg = Math.round(Math.atan2(-e[8], e[10]) * 180 / Math.PI);
+  return [camera.position.x, camera.position.z, (hdg + 360) % 360];
+}
+/** Draw the minimap centred on world (cx, cz). */
+export function updateMap(cx: number, cz: number) {
   const { layers, view: v, ctx } = MAP, w = v.width, h = v.height;
   if (!layers || w < 2 || h < 2) return;
+  MAP.cx = cx; MAP.cz = cz;
   const mpp = MAP.mpp, s = MAP_DPR / mpp, pw = 3 * w, ph = 3 * h;
   let P = MAP.patch, bx = 0, by = 0;
-  if (P) { bx = (sail.x - P.x0) * s; by = (sail.z - P.z0) * s; }
-  // Redraw the patch around the boat when the view would run off it, or the zoom or size changed.
+  if (P) { bx = (cx - P.x0) * s; by = (cz - P.z0) * s; }
+  // Redraw the patch around the centre when the view would run off it, or the zoom or size changed.
   if (!P || P.mpp !== mpp || P.canvas.width !== pw || P.canvas.height !== ph || Math.abs(bx - pw / 2) > w || Math.abs(by - ph / 2) > h) {
     P = MAP.patch ||= { canvas: document.createElement('canvas'), gen: 0, x0: 0, z0: 0, mpp: 0 };
     if (P.canvas.width !== pw || P.canvas.height !== ph) { P.canvas.width = pw; P.canvas.height = ph; }
     // The patch corner on a whole device pixel, so the copied view doesn't shimmer.
-    P.x0 = Math.floor(sail.x * s - pw / 2) / s; P.z0 = Math.floor(sail.z * s - ph / 2) / s;
+    P.x0 = Math.floor(cx * s - pw / 2) / s; P.z0 = Math.floor(cz * s - ph / 2) / s;
     P.mpp = mpp; P.gen++;
     drawMapArea(P.canvas.getContext('2d')!, pw, ph, P.x0, P.z0, mpp);
-    bx = (sail.x - P.x0) * s; by = (sail.z - P.z0) * s;
+    bx = (cx - P.x0) * s; by = (cz - P.z0) * s;
   }
   const sx = Math.round(bx - w / 2), sy = Math.round(by - h / 2);
   const key = `${sx},${sy},${P.gen}`;
@@ -168,7 +181,7 @@ export function updateMap() {
   MAP.last = key;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(P.canvas, sx, sy, w, h, 0, 0, w, h);
-  // Labels keep the compass corner, the scale bar and the boat clear.
+  // Labels keep the compass corner, the scale bar and the centre mark clear.
   const W = w / MAP_DPR, H = h / MAP_DPR;
   drawMapLabels(ctx, W, H, P.x0 + sx / s, P.z0 + sy / s, mpp,
     [[W - 44, 0, W, 44], SCALE_BOX(H), [W / 2 - 12, H / 2 - 12, W / 2 + 12, H / 2 + 12]], [W / 2, H / 2]);
@@ -179,7 +192,7 @@ const wheelZoom = (e: WheelEvent) => Math.exp(e.deltaY * (e.deltaMode === 1 ? 33
 $('#minimap').addEventListener('wheel', e => {
   e.preventDefault();
   MAP.mpp = Math.min(MAP_ZOOM[1], Math.max(MAP_ZOOM[0], MAP.mpp * wheelZoom(e)));
-  updateMap();
+  updateMap(MAP.cx, MAP.cz);
 }, { passive: false });
 $('#minimap').addEventListener('click', () => toggleBigMap(true));
 
@@ -223,6 +236,7 @@ function bigMapWorld(e: MouseEvent): [number, number] {
   const r = BIGMAP.canvas.getBoundingClientRect();
   return [BIGMAP.cx + (e.clientX - r.left - r.width / 2) * BIGMAP.mpp, BIGMAP.cz + (e.clientY - r.top - r.height / 2) * BIGMAP.mpp];
 }
+const onMap = (x: number, z: number) => { const [x0, z0, x1, z1] = MAP.extent!; return x >= x0 && x <= x1 && z >= z0 && z <= z1; };
 /** Open water the boat may sail to: inside the sailing area and at least 3 m deep around the spot. */
 export function canSailTo(x: number, z: number) {
   if (!inSailingBounds(x, z)) return false;
@@ -252,7 +266,7 @@ BIGMAP.view.addEventListener('pointerdown', e => {
 });
 BIGMAP.view.addEventListener('pointermove', e => {
   const d = BIGMAP.drag;
-  if (!d) { const [x, z] = bigMapWorld(e); BIGMAP.view.classList.toggle('water', canSailTo(x, z)); return; }
+  if (!d) { const [x, z] = bigMapWorld(e); BIGMAP.view.classList.toggle('target', state.mode === 'fly' ? onMap(x, z) : canSailTo(x, z)); return; }
   const dx = e.clientX - d.x, dy = e.clientY - d.y;
   d.moved += Math.abs(dx) + Math.abs(dy); d.x = e.clientX; d.y = e.clientY;
   if (d.moved < 4) return; // still a click
@@ -265,7 +279,7 @@ BIGMAP.view.addEventListener('pointerup', e => {
   BIGMAP.drag = null; BIGMAP.view.classList.remove('dragging');
   if (!d || d.moved >= 4) return;
   const [x, z] = bigMapWorld(e);
-  if (canSailTo(x, z)) sailTo(x, z);
+  if (state.mode === 'fly') { if (onMap(x, z)) { flyTo(x, z); toggleBigMap(false); } } else if (canSailTo(x, z)) sailTo(x, z);
 });
 BIGMAP.view.addEventListener('pointercancel', () => { BIGMAP.drag = null; BIGMAP.view.classList.remove('dragging'); });
 $('#bigmap-close').addEventListener('click', () => toggleBigMap(false));
@@ -275,8 +289,9 @@ export function updateBigMap() {
   const { canvas, ctx } = BIGMAP, w = canvas.width, h = canvas.height, W = w / MAP_DPR, H = h / MAP_DPR;
   if (w < 2 || h < 2) return;
   const x0 = BIGMAP.cx - W / 2 * BIGMAP.mpp, z0 = BIGMAP.cz - H / 2 * BIGMAP.mpp;
-  const bx = (sail.x - x0) / BIGMAP.mpp, by = (sail.z - z0) / BIGMAP.mpp;
-  // Redraw when the view changed, or the boat has moved far enough to need labels moved off it.
+  const [mx, mz, hdg] = mapMark();
+  const bx = (mx - x0) / BIGMAP.mpp, by = (mz - z0) / BIGMAP.mpp;
+  // Redraw when the view changed, or the mark has moved far enough to need labels moved off it.
   const lb = BIGMAP.labelBoat;
   if (BIGMAP.dirty || !lb || Math.hypot(bx - lb[0], by - lb[1]) > 6) {
     BIGMAP.dirty = false; BIGMAP.labelBoat = [bx, by];
@@ -284,5 +299,5 @@ export function updateBigMap() {
     drawMapLabels(ctx, W, H, x0, z0, BIGMAP.mpp, [[W - 58, 0, W, 58], SCALE_BOX(H), [bx - 12, by - 12, bx + 12, by + 12]], [bx, by]);
     drawScaleBar(ctx, H, BIGMAP.mpp);
   }
-  setAttr('#bigmapBoat', 'transform', `translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${Math.round(sail.hdg) % 360})`);
+  setAttr('#bigmapMark', 'transform', `translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${hdg})`);
 }
