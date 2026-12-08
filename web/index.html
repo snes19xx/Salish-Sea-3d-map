@@ -19,8 +19,7 @@
     <!-- Filled from the area's starts once it loads. -->
     <nav class="modes areas" id="areas" aria-label="Jump to" hidden></nav>
     <nav class="modes" aria-label="View">
-      <button id="mode-peaks" type="button" aria-pressed="true">Peaks</button>
-      <button id="mode-fly" type="button" aria-pressed="false">Flyover</button>
+      <button id="mode-peaks" type="button" aria-pressed="true">Fly</button>
       <button id="mode-sail" type="button" aria-pressed="false">Sail</button>
     </nav>
   </div>
@@ -31,7 +30,7 @@
   <div id="labels"></div>
 
   <section class="panel sky" aria-label="Controls">
-    <div class="keys" id="keys" hidden><span><kbd>A</kbd> <kbd>D</kbd> steer</span><span><kbd>E</kbd> motor</span><span><kbd>B</kbd> hold to boost</span><span><kbd>M</kbd> chart</span><span>Drag to orbit</span><span>Scroll to zoom</span></div>
+    <div class="keys" id="keys" hidden><span><kbd>A</kbd> <kbd>D</kbd> steer</span><span><kbd>E</kbd> motor</span><span><kbd>B</kbd> hold to boost</span><span><kbd>M</kbd> map</span><span>Drag to orbit</span><span>Scroll to zoom</span></div>
     <div class="controls">
     <div class="field time">
       <label for="tod">Time of day</label>
@@ -67,8 +66,8 @@
     </div>
   </section>
 
-  <section class="panel inst" id="inst" hidden aria-label="Chart and instruments">
-    <div class="chart" id="minimap" title="Scroll to zoom; click for the chart (M)">
+  <section class="panel inst" id="inst" hidden aria-label="Map and instruments">
+    <div class="chart" id="minimap" title="Scroll to zoom; click for the map (M)">
       <canvas id="map" aria-hidden="true"></canvas>
       <!-- The boat (or the camera, in Flyover) sits at the centre; the course line runs to the edge of the map. -->
       <svg class="boat" width="1" height="1" aria-hidden="true">
@@ -103,9 +102,9 @@
     <div class="foot"><p class="pos" id="r-pos">Beam reach</p><span class="osm">&copy; OpenStreetMap</span></div>
   </section>
 
-  <section class="panel bigmap" id="bigmap" hidden aria-label="Chart">
+  <section class="panel bigmap" id="bigmap" hidden aria-label="Map">
     <div class="head">
-      <h2 id="bigmap-title">Chart</h2>
+      <h2 id="bigmap-title">Map</h2>
       <p class="hint" id="bigmap-hint">Scroll to zoom, drag to move, click open water to sail there.</p>
       <button type="button" class="close" id="bigmap-close">Close <kbd>M</kbd></button>
     </div>

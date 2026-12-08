@@ -18,13 +18,14 @@ const HINTS: Record<Mode, string> = {
   sail: 'Scroll to zoom, drag to move, click open water to sail there.'
 };
 const SAIL_KEYS = $('#keys').innerHTML;
-const DRONE_KEYS = '<span><kbd>A</kbd> <kbd>D</kbd> turn</span><span><kbd>W</kbd> <kbd>S</kbd> climb, dive</span><span><kbd>B</kbd> hold to boost</span><span>Click to fly there</span><span><kbd>T</kbd> back to the tour</span><span><kbd>M</kbd> chart</span>';
+const DRONE_KEYS = '<span><kbd>A</kbd> <kbd>D</kbd> turn</span><span><kbd>W</kbd> <kbd>S</kbd> climb, dive</span><span><kbd>B</kbd> hold to boost</span><span>Click to fly there</span><span><kbd>T</kbd> back to the tour</span><span><kbd>M</kbd> map</span>';
 
-/** Peaks (the drone over the mountains), Flyover (the shore tour) or Sail. */
+/** Peaks (the drone over the mountains) or Sail. Flyover (the shore tour) has no button; ?mode=fly
+ *  keeps it for the benches. */
 export function setMode(m: Mode) {
   const wasSail = state.mode === 'sail';
   state.mode = m;
-  for (const k of ['peaks', 'fly', 'sail'] as const) $(`#mode-${k}`).setAttribute('aria-pressed', String(m === k));
+  for (const k of ['peaks', 'sail'] as const) $(`#mode-${k}`).setAttribute('aria-pressed', String(m === k));
   $('#inst').hidden = false;
   $('#bigmap-hint').textContent = HINTS[m];
   $('#rudder').hidden = !(m === 'sail' && coarse);
@@ -37,7 +38,7 @@ export function setMode(m: Mode) {
   // Between the two airborne modes the camera flies across; to or from the boat it cuts.
   if (m === 'sail' || wasSail) view.camInit = false;
 }
-for (const k of ['peaks', 'fly', 'sail'] as const) $(`#mode-${k}`).addEventListener('click', () => setMode(k));
+for (const k of ['peaks', 'sail'] as const) $(`#mode-${k}`).addEventListener('click', () => setMode(k));
 
 let starts: NonNullable<AreaMeta['starts']> = [], startButtons: HTMLButtonElement[] = [], nearStart = -1;
 
