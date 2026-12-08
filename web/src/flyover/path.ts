@@ -185,11 +185,17 @@ export function setRoute(r: Route) {
   rejoin();
 }
 /** Trees are off while the camera is high or fast enough to outrun them: on flights, circling, on
- *  the peaks loop, and when the drone is over 500 m above the ground. */
+ *  the peaks loop, and when the drone is boosting or well above the ground around it. A change
+ *  holds for at least 4 s, so crossing ridges and valleys doesn't flicker them. */
 export function treesOff() {
   if (fly.phase !== 'drone') return fly.phase !== 'tour' || route === 'peaks';
-  const clear = drone.pos.y - Math.max(sampleH(drone.pos.x, drone.pos.z), 0);
-  if (clear < 450) drone.low = true; else if (clear > 550) drone.low = false;
+  const p = drone.pos, now = performance.now();
+  if (now - drone.lowAt < 4000) return !drone.low;
+  let top = Math.max(sampleH(p.x, p.z), 0);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; top = Math.max(top, sampleH(p.x + Math.sin(a) * 1000, p.z - Math.cos(a) * 1000)); }
+  const clear = p.y - top;
+  const low = drone.low ? clear < 700 && drone.speed < 220 : clear < 400 && drone.speed < 180;
+  if (low !== drone.low) { drone.low = low; drone.lowAt = now; }
   return !drone.low;
 }
 
@@ -197,7 +203,7 @@ export function treesOff() {
    keeps 30 m over the ground, climbing early for rising ground ahead, and turns back near the
    edge of the map. */
 const DRONE = { cruise: 80, boost: 400, boostMax: 2500, climb: 45, turn: 0.7, floor: 30, ceiling: 4000 };
-const drone = { pos: new THREE.Vector3(), hdg: 0, speed: 80, vy: 0, roll: 0, low: false };
+const drone = { pos: new THREE.Vector3(), hdg: 0, speed: 80, vy: 0, roll: 0, low: false, lowAt: 0 };
 let bounds: [number, number, number, number] = [0, 0, 0, 0];
 const droneInput = () => ({
   steer: (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0),
