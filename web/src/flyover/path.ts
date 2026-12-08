@@ -196,7 +196,7 @@ export function treesOff() {
 /* The drone. It always flies forward; A/D (or the arrows) turn, W/S climb and dive, B boosts. It
    keeps 30 m over the ground, climbing early for rising ground ahead, and turns back near the
    edge of the map. */
-const DRONE = { cruise: 80, boost: 240, climb: 45, turn: 0.7, floor: 30, ceiling: 4000 };
+const DRONE = { cruise: 80, boost: 400, boostMax: 2500, climb: 45, turn: 0.7, floor: 30, ceiling: 4000 };
 const drone = { pos: new THREE.Vector3(), hdg: 0, speed: 80, vy: 0, roll: 0, low: false };
 let bounds: [number, number, number, number] = [0, 0, 0, 0];
 const droneInput = () => ({
@@ -204,13 +204,15 @@ const droneInput = () => ({
   climb: (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0),
   boost: !!keys.b
 });
-const flightKey = () => { const k = droneInput(); return k.steer !== 0 || k.climb !== 0 || k.boost; };
+const flightKey = () => { const k = droneInput(); return k.steer !== 0 || k.climb !== 0; };
+// B held: 0 to 1, eased. It speeds up the tours and flights too, without taking the controls.
+let boost = 0;
 // Take the controls from wherever the camera is, keeping its motion.
 function takeOver() {
   const v = vel.lengthSq() > 4 ? vel : camera.getWorldDirection(new THREE.Vector3());
   drone.pos.copy(camera.position);
   drone.hdg = Math.atan2(v.x, -v.z);
-  drone.speed = Math.min(DRONE.boost, Math.max(DRONE.cruise, Math.hypot(vel.x, vel.z)));
+  drone.speed = Math.min(DRONE.boostMax, Math.max(DRONE.cruise, Math.hypot(vel.x, vel.z)));
   drone.vy = Math.max(-DRONE.climb, Math.min(DRONE.climb, vel.y));
   fly.phase = 'drone';
 }
@@ -234,7 +236,9 @@ function updateDrone(dt: number) {
     const off = Math.atan2(Math.sin(toMid - d.hdg), Math.cos(toMid - d.hdg));
     d.hdg += Math.max(-1, Math.min(1, off)) * 0.8 * dt;
   }
-  d.speed = lerp(d.speed, k.boost ? DRONE.boost : DRONE.cruise, 1 - Math.exp(-dt * 1.5));
+  // Speed feels like speed over height, so boost scales with the height over the ground.
+  const top = Math.min(DRONE.boostMax, Math.max(DRONE.boost, (p.y - Math.max(sampleH(p.x, p.z), 0)) * 1.2));
+  d.speed = lerp(d.speed, lerp(DRONE.cruise, top, boost), 1 - Math.exp(-dt * 3));
   const sx = Math.sin(d.hdg), sz = -Math.cos(d.hdg);
   let ahead = 0;
   for (const f of [0, 0.5, 1, 2, 3]) ahead = Math.max(ahead, sampleH(p.x + sx * d.speed * f, p.z + sz * d.speed * f));
@@ -290,10 +294,11 @@ function tourPose(u: number, pos: THREE.Vector3, want: THREE.Vector3) {
 // without lag, and eases back to straight ahead when let go.
 export function updateFly(dt: number) {
   prevPos.copy(camera.position);
+  boost = lerp(boost, keys.b ? 1 : 0, 1 - Math.exp(-dt * (keys.b ? 4 : 2)));
   if (state.mode === 'peaks' && fly.phase !== 'drone' && flightKey()) takeOver();
   if (fly.phase === 'drone') updateDrone(dt);
   else if (fly.phase === 'flight') {
-    fly.t = Math.min(1, fly.t + dt / fly.dur);
+    fly.t = Math.min(1, fly.t + dt * (1 + boost) / fly.dur);
     const u = fly.t, u2 = u * u, u3 = u2 * u;
     const f = (u3 - 2 * u2 + u) * fly.m0 + (-2 * u3 + 3 * u2) + (u3 - u2) * fly.m1; // cubic Hermite
     flightAt(f, tmpA);
@@ -318,7 +323,7 @@ export function updateFly(dt: number) {
     fly.ang += fly.dir * CIRCLE_SPEED / CIRCLE_R * dt;
     aim(circlePos(fly.ang, tmpA), tmpB.set(fly.cx, fly.cy, fly.cz), dt, true);
   } else {
-    view.flyU = (view.flyU + dt * loopSpeed() / loop.len) % 1;
+    view.flyU = (view.flyU + dt * loopSpeed() * (1 + 4 * boost) / loop.len) % 1;
     tourPose(view.flyU, tmpA, tmpB);
     aim(tmpA, tmpB, dt, false);
   }
