@@ -9,10 +9,10 @@ import { exposeDebugHook } from './core/debug';
 import { beginFrameTiming, endFrameTiming, resetDynRes } from './core/dynres';
 import { toggleGui, updateGui } from './core/gui';
 import { GPU, onQualityChange, quality } from './core/quality';
-import { U, camera, renderMain, resize, scene } from './core/renderer';
+import { U, camera, canvas, renderMain, resize, scene } from './core/renderer';
 import { state } from './core/state';
 import { $, params } from './core/util';
-import { buildPath, flyBack, offLoop, updateFly } from './flyover/path';
+import { buildPath, flyBack, flyTo, groundAt, treesOff, updateFly } from './flyover/path';
 import { wireControls } from './ui/controls';
 import { setMode, showAreaInfo, toggleMotor, updateInstruments, updateStarts } from './ui/hud';
 import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
@@ -32,7 +32,7 @@ function build() {
   setTreeStyle(params.get('trees') || 'mixed'); // bakes in the background; trees appear when ready
   makeLabels(meta.labels);
   loadMap().catch(err => console.error('Could not draw the minimap', err)); // the map stays plain water without it
-  buildPath(meta.flyover);
+  buildPath(meta);
   sail.x = meta.boat.x; sail.z = meta.boat.z; sail.hdg = meta.boat.hdg;
   setWind(meta.wind.from, meta.wind.kn);
   showAreaInfo(meta);
@@ -50,7 +50,7 @@ function frame(now: number) {
   updateStarts(camera.position.x, camera.position.z);
   camera.updateMatrixWorld();
   updateInstruments();
-  hideForest(state.mode === 'fly' && offLoop());
+  hideForest(state.mode === 'fly' && treesOff());
   updateForest(camera.position);
   dome.position.copy(camera.position);
   water.position.set(camera.position.x, 0, camera.position.z);
@@ -75,6 +75,17 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && BIGMAP.open) toggleBigMap(false);
   if (k === 't' && state.mode === 'fly') flyBack();
   if (e.key === '`' && !e.repeat) toggleGui();
+});
+
+// In Flyover a click on the scene (not a drag) flies there.
+let press: { x: number; y: number; t: number } | null = null;
+canvas.addEventListener('pointerdown', e => { press = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', e => {
+  const p = press; press = null;
+  if (!p || state.mode !== 'fly' || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5 || performance.now() - p.t > 400) return;
+  const r = canvas.getBoundingClientRect();
+  const hit = groundAt((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  if (hit) flyTo(hit[0], hit[1]);
 });
 
 const applyDetail = () => { U.uDetail.value = quality.detail ? 1 : 0; };

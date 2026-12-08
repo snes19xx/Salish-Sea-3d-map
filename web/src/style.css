@@ -116,7 +116,7 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 9px; border-radius: 50
 /* In Flyover the maps mark the camera, with its field of view, and show no readings. */
 .cone { fill: var(--accent); fill-opacity: 0.22; stroke: var(--accent); stroke-width: 1; }
 .eye { fill: var(--ink); stroke: #fff; stroke-width: 1.6; paint-order: stroke; }
-.stage.sailing .cam-mark, .stage:not(.sailing) .boat-mark { display: none; }
+.stage.sailing .cam-mark, .stage:not(.sailing) .boat-mark, .stage.sailing .route-field { display: none; }
 .stage:not(.sailing) .inst dl, .stage:not(.sailing) .inst .pos { display: none; }
 /* Chart (M): the whole area in a large panel over the scene, same style as the minimap. */
 /* Between the masthead and the controls along the bottom, centred. */

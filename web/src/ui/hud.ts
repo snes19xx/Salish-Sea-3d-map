@@ -5,6 +5,7 @@ import { look } from '../core/input';
 import { stage } from '../core/renderer';
 import { state, view, type Mode } from '../core/state';
 import { $, angDiff, compass } from '../core/util';
+import { currentRoute, hasPeaks, setRoute, type Route } from '../flyover/path';
 import { sampleH, type AreaMeta } from '../world/data';
 import { setAttr, setText } from './dom';
 import { mapMark, sailTo, updateMap } from './map';
@@ -25,6 +26,16 @@ export function setMode(m: Mode) {
   view.camInit = false;
 }
 $('#mode-fly').addEventListener('click', () => setMode('fly'));
+// Flyover route: along the shore, or over the peaks.
+export function showRoute() {
+  $('#route-field').hidden = !hasPeaks();
+  document.querySelectorAll<HTMLElement>('#route button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.route === currentRoute())));
+}
+document.querySelectorAll<HTMLElement>('#route button').forEach(b => b.addEventListener('click', () => {
+  if (state.mode !== 'fly') setMode('fly');
+  setRoute(b.dataset.route as Route);
+  showRoute();
+}));
 $('#mode-sail').addEventListener('click', () => setMode('sail'));
 
 let starts: NonNullable<AreaMeta['starts']> = [], startButtons: HTMLButtonElement[] = [], nearStart = -1;
@@ -85,4 +96,5 @@ export function showAreaInfo(meta: AreaMeta) {
   $('#b-note').textContent = meta.note;
   document.title = `${meta.title}, Sunshine Coast`;
   buildStarts(meta.starts ?? []);
+  showRoute();
 }
