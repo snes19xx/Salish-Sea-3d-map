@@ -287,6 +287,7 @@ export function groundAt(nx: number, ny: number): [number, number] | null {
 const camTarget = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3();
 const goal = new THREE.Vector3(), loopPos = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const lookS = { yaw: 0, pitch: 0 }; // the drag offset as applied
 // Where the tour camera stands and looks at loop position u.
 function tourPose(u: number, pos: THREE.Vector3, want: THREE.Vector3) {
   pathAt(u, pos);
@@ -296,8 +297,7 @@ function tourPose(u: number, pos: THREE.Vector3, want: THREE.Vector3) {
   const pitch = Math.asin(Math.max(-0.6, Math.min(0.4, tmpC.y))) - 0.07;
   want.set(pos.x + Math.sin(yaw) * Math.cos(pitch) * 300, pos.y + Math.sin(pitch) * 300, pos.z - Math.cos(yaw) * Math.cos(pitch) * 300);
 }
-// Only the camera motion is smoothed; drag applies on the next frame so the view follows the mouse
-// without lag, and eases back to straight ahead when let go.
+// The drag eases back to straight ahead when let go.
 export function updateFly(dt: number) {
   prevPos.copy(camera.position);
   boost = lerp(boost, keys.b ? 1 : 0, 1 - Math.exp(-dt * (keys.b ? 4 : 2)));
@@ -345,7 +345,10 @@ function aim(pos: THREE.Vector3, want: THREE.Vector3, dt: number, carry: boolean
   if (!view.camInit) { camTarget.copy(want); view.camInit = true; }
   camTarget.lerp(want, 1 - Math.exp(-dt * 2.5));
   camera.lookAt(camTarget);
-  camera.rotateOnWorldAxis(Y_AXIS, -look.yaw);
-  camera.rotateX(look.pitch);
+  // Mouse moves don't arrive in step with frames; easing the drag over ~50 ms evens it out.
+  const k = 1 - Math.exp(-dt * 20);
+  lookS.yaw += (look.yaw - lookS.yaw) * k; lookS.pitch += (look.pitch - lookS.pitch) * k;
+  camera.rotateOnWorldAxis(Y_AXIS, -lookS.yaw);
+  camera.rotateX(lookS.pitch);
   if (roll) camera.rotateZ(roll);
 }
