@@ -1,0 +1,188 @@
+"""Cut an area's land into lidar tiles of 961 x 961 samples at 1, 2, 4 and 8 m (960 m to 7.68 km,
+aligned to the 30 m patches) from LidarBC, NRCan HRDEM 1 m and the 30 m grid, best first, with land
+and sea from the OSM coastline, into pilot/data/<area>/lidar/L<l>/<ix>_<iz>.u16z and index.json.
+
+    mamba run -n geo_env python tools/tile_lidar.py coast [--blocks N] [--workers 3]
+"""
+
+import argparse
+import json
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.features import rasterize
+from rasterio.transform import from_origin
+from rasterio.warp import reproject
+from shapely.geometry import box, shape
+
+from export_pilot import write_u16z
+from fetch_lidar import RAW
+from merge_dem import LAKE_BED_M, coastline_land, to_utm_geom
+from pilot_area import AREAS, UTM
+
+os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+os.environ.setdefault("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif")
+NRCAN_1M = "/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/{}-mosaic-1m-dtm.tif"
+NRCAN_TILES = ["1_3", "1_4", "2_3", "2_4"]
+CELLS = 960  # a 30 m patch
+LEVELS = 4  # 1, 2, 4, 8 m
+BLOCK = CELLS << (LEVELS - 1)  # one 8 m tile
+MARGIN = 16  # for smoothing coarser levels
+
+
+def load_context(area_name):
+    area = AREAS[area_name]
+    out = area.out
+    meta = json.loads((out / "pilot_height.json").read_text())
+    h30 = np.fromfile(out / "pilot_height.bin", dtype="<f4").reshape(meta["height"], meta["width"])
+    sheets = []
+    for scale, rank in (("2500", 0), ("20000", 1)):
+        for f in json.loads((area.raw / "lidarbc" / f"index_{scale}.geojson").read_text())["features"]:
+            p = f["properties"]
+            path = RAW / p["s3Url"].rsplit("/", 1)[1]
+            if path.exists():
+                sheets.append({"path": str(path), "geom": shape(f["geometry"]), "rank": (rank, -p["year"])})
+    sheets.sort(key=lambda s: s["rank"])
+    lakes = []
+    for f in json.loads((area.vectors / "lakes.geojson").read_text())["features"]:
+        lakes.append((to_utm_geom(shape(f["geometry"])), f["properties"]["surface_m"]))
+    return area, meta, h30, sheets, lakes
+
+
+def base_30m(meta, h30, xs, zs):
+    """The 30 m grid, bilinear, at world x (columns) and z (rows)."""
+    fc = np.clip((xs - meta["minX"]) / meta["spacing"], 0, meta["width"] - 1.001)
+    fr = np.clip((zs - meta["minZ"]) / meta["spacing"], 0, meta["height"] - 1.001)
+    c0, r0 = fc.astype(int), fr.astype(int)
+    tc, tr = fc - c0, fr - r0
+    c0, r0, tc, tr = c0[None, :], r0[:, None], tc[None, :], tr[:, None]
+    return ((h30[r0, c0] * (1 - tc) + h30[r0, c0 + 1] * tc) * (1 - tr)
+            + (h30[r0 + 1, c0] * (1 - tc) + h30[r0 + 1, c0 + 1] * tc) * tr).astype("f4")
+
+
+def block_1m(ctx, x0, z0, n):
+    """n x n heights at 1 m from world (x0, z0) (row 0 = north), and the land mask; None if no land."""
+    area, meta, h30, sheets, lakes = ctx
+    e0, n0 = meta["origin"]["E0"], meta["origin"]["N0"]
+    transform = from_origin(e0 + x0 - 0.5, n0 - z0 + 0.5, 1.0, 1.0)
+    footprint = box(e0 + x0 - 1, n0 - z0 - n, e0 + x0 + n, n0 - z0 + 1)
+    land_faces, _ = coastline_land(area, footprint)
+    land = rasterize(((f, 1) for f in land_faces), out_shape=(n, n), transform=transform, fill=0, dtype="uint8").astype(bool)
+    if not land.any():
+        return None, None, None
+    h = np.full((n, n), np.nan, dtype="f4")
+    for s in sheets:
+        if not s["geom"].intersects(footprint) or not np.isnan(h[land]).any():
+            continue
+        tmp = np.full((n, n), np.nan, dtype="f4")
+        with rasterio.open(s["path"]) as src:
+            reproject(rasterio.band(src, 1), tmp, src_nodata=src.nodata, dst_transform=transform, dst_crs=UTM,
+                      dst_nodata=np.nan, resampling=Resampling.bilinear)
+        fill = np.isnan(h) & np.isfinite(tmp)
+        h[fill] = tmp[fill]
+    holes = land & np.isnan(h)
+    if holes.any():
+        for t in NRCAN_TILES:
+            tmp = np.full((n, n), np.nan, dtype="f4")
+            try:
+                with rasterio.open(NRCAN_1M.format(t)) as src:
+                    reproject(rasterio.band(src, 1), tmp, src_nodata=src.nodata, dst_transform=transform, dst_crs=UTM,
+                              dst_nodata=np.nan, resampling=Resampling.bilinear)
+            except rasterio.errors.RasterioIOError:
+                continue
+            fill = np.isnan(h) & np.isfinite(tmp)
+            h[fill] = tmp[fill]
+            if not np.isnan(h[land]).any():
+                break
+    xs = x0 + np.arange(n, dtype="f8")
+    zs = z0 + np.arange(n, dtype="f8")
+    base = base_30m(meta, h30, xs, zs)
+    out = np.where(land, np.maximum(np.where(np.isnan(h), base, h), 0.3), np.minimum(base, -0.5)).astype("f4")
+    for geom, surface in lakes:
+        if geom.intersects(footprint):
+            px = rasterize([(geom, 1)], out_shape=(n, n), transform=transform, fill=0, dtype="uint8").astype(bool)
+            out[px] = np.minimum(out[px], surface - LAKE_BED_M)
+    stats = {"lidar": int((land & ~np.isnan(h)).sum()), "land": int(land.sum()), "holes": int(holes.sum())}
+    return out, land, stats
+
+
+def halve(a):
+    """Smooth with 1-2-1 in both directions, then keep every second sample."""
+    p = np.pad(a, 1, mode="edge")
+    s = (p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]) / 4
+    s = (s[:-2] + 2 * s[1:-1] + s[2:]) / 4
+    return s[::2, ::2].astype("f4")
+
+
+def do_block(args):
+    area_name, bx, bz = args
+    ctx = load_context(area_name)
+    area, meta = ctx[0], ctx[1]
+    x0 = meta["minX"] + bx * BLOCK - MARGIN
+    z0 = meta["minZ"] + bz * BLOCK - MARGIN
+    n = BLOCK + 1 + 2 * MARGIN
+    res = block_1m(ctx, x0, z0, n)
+    if res[0] is None:
+        return []
+    h, land, stats = res
+    root = area.out / "lidar"
+    written = []
+    level, m = h, MARGIN
+    land_l = land
+    for lv in range(LEVELS):
+        tiles = (BLOCK >> lv) // CELLS
+        for tz in range(tiles):
+            for tx in range(tiles):
+                r, c = m + tz * CELLS, m + tx * CELLS
+                if not land_l[r:r + CELLS + 1, c:c + CELLS + 1].any():
+                    continue
+                tile = level[r:r + CELLS + 1, c:c + CELLS + 1]
+                ix, iz = bx * tiles + tx, bz * tiles + tz
+                (root / f"L{lv}").mkdir(parents=True, exist_ok=True)
+                u16 = write_u16z(tile, root / f"L{lv}" / f"{ix}_{iz}.u16z")
+                written.append([lv, ix, iz, u16["offset"], u16["scale"], float(tile.min()), float(tile.max())])
+        if lv + 1 < LEVELS:
+            # Keep samples on even offsets from the block corner: the margin must stay even.
+            level, m = halve(level), m // 2
+            land_l = land_l[::2, ::2]
+    return [written, stats]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Cut an area's land into lidar tiles")
+    parser.add_argument("area", nargs="?", default="coast", choices=sorted(AREAS))
+    parser.add_argument("--blocks", type=int, default=0, help="only the first N blocks (a test)")
+    parser.add_argument("--workers", type=int, default=3)
+    a = parser.parse_args()
+    area = AREAS[a.area]
+    meta = json.loads((area.out / "pilot_height.json").read_text())
+    span_x = (meta["width"] - 1) * meta["spacing"]
+    span_z = (meta["height"] - 1) * meta["spacing"]
+    jobs = [(a.area, bx, bz) for bz in range(int(np.ceil(span_z / BLOCK))) for bx in range(int(np.ceil(span_x / BLOCK)))]
+    if a.blocks:
+        jobs = jobs[:a.blocks]
+    print(f"{len(jobs)} blocks of {BLOCK / 1000:.2f} km, {a.workers} workers")
+    t0, tiles, totals = time.time(), [], {"lidar": 0, "land": 0, "holes": 0}
+    with ProcessPoolExecutor(a.workers) as pool:
+        for i, res in enumerate(pool.map(do_block, jobs), 1):
+            if res:
+                tiles += res[0]
+                for k in totals:
+                    totals[k] += res[1][k]
+            print(f"  block {i}/{len(jobs)}: {len(tiles)} tiles so far, {time.time() - t0:.0f} s", flush=True)
+    index = {"cells": CELLS, "levels": [{"spacing": 1 << lv, "tile": CELLS << lv} for lv in range(LEVELS)],
+             "minX": meta["minX"], "minZ": meta["minZ"],
+             "tiles": sorted(tiles), "fields": "level, ix, iz, offset, scale, min, max",
+             "sources": "LidarBC 1 m DEM (OGL-BC); NRCan HRDEM 1 m mosaic; 30 m grid where neither"}
+    (area.out / "lidar" / "index.json").write_text(json.dumps(index))
+    size = sum(f.stat().st_size for f in (area.out / "lidar").rglob("*.u16z"))
+    print(f"{len(tiles)} tiles, {size / 1e6:.0f} MB; land with lidar {totals['lidar'] / max(totals['land'], 1):.2%} "
+          f"(NRCan filled holes on {totals['holes'] / max(totals['land'], 1):.2%})")
+
+
+if __name__ == "__main__":
+    main()
