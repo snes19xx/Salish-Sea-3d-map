@@ -2,7 +2,7 @@
 aligned to the 30 m patches) from LidarBC, NRCan HRDEM 1 m and the 30 m grid, best first, with land
 and sea from the OSM coastline, into pilot/data/<area>/lidar/L<l>/<ix>_<iz>.u16z and index.json.
 
-    mamba run -n geo_env python tools/tile_lidar.py coast [--blocks N] [--workers 3]
+    mamba run -n geo_env python tools/tile_lidar.py coast [--blocks N | --block bx,bz] [--workers 3]
 """
 
 import argparse
@@ -156,6 +156,7 @@ def main():
     parser = argparse.ArgumentParser(description="Cut an area's land into lidar tiles")
     parser.add_argument("area", nargs="?", default="coast", choices=sorted(AREAS))
     parser.add_argument("--blocks", type=int, default=0, help="only the first N blocks (a test)")
+    parser.add_argument("--block", help="only block bx,bz (a test), e.g. 4,3 for Gibsons")
     parser.add_argument("--workers", type=int, default=3)
     a = parser.parse_args()
     area = AREAS[a.area]
@@ -163,7 +164,10 @@ def main():
     span_x = (meta["width"] - 1) * meta["spacing"]
     span_z = (meta["height"] - 1) * meta["spacing"]
     jobs = [(a.area, bx, bz) for bz in range(int(np.ceil(span_z / BLOCK))) for bx in range(int(np.ceil(span_x / BLOCK)))]
-    if a.blocks:
+    if a.block:
+        bx, bz = (int(v) for v in a.block.split(","))
+        jobs = [(a.area, bx, bz)]
+    elif a.blocks:
         jobs = jobs[:a.blocks]
     print(f"{len(jobs)} blocks of {BLOCK / 1000:.2f} km, {a.workers} workers")
     t0, tiles, totals = time.time(), [], {"lidar": 0, "land": 0, "holes": 0}
