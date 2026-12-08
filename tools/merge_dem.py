@@ -23,7 +23,7 @@ from rasterio.fill import fillnodata
 from rasterio.warp import reproject
 from scipy import ndimage
 from shapely.geometry import box, shape
-from shapely.ops import polygonize, unary_union
+from shapely.ops import polygonize
 
 from pilot_area import UTM, area_from_args, to_utm
 
@@ -60,7 +60,8 @@ def coastline_land(area, grid_box):
     coast = shapely.line_merge(shapely.MultiLineString(ways), directed=True)
     lines = list(coast.geoms) if hasattr(coast, "geoms") else [coast]
 
-    noded = unary_union([ln.intersection(grid_box) for ln in lines] + [grid_box.exterior])
+    pieces = [s for s in (ln.intersection(grid_box) for ln in lines) if not s.is_empty]
+    noded = shapely.union_all(pieces + [grid_box.exterior])
     faces = list(polygonize(noded))
     tree = shapely.STRtree(lines)
 

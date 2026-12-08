@@ -12,11 +12,12 @@ import time
 import numpy as np
 import rasterio
 import requests
+import shapely
 from pyproj import Transformer
 from rasterio.enums import Resampling
 from rasterio.vrt import WarpedVRT
 from shapely.geometry import LineString, Point, Polygon, mapping
-from shapely.ops import polygonize, unary_union
+from shapely.ops import polygonize
 
 from pilot_area import MRDEM_URL, NONNA_WCS, UTM, area_from_args
 
@@ -126,9 +127,9 @@ def osm_polygon(el):
         inners = [way_line(m) for m in members if m.get("role") == "inner"]
         if not outers:
             return None
-        poly = unary_union(list(polygonize(unary_union(outers))))
+        poly = shapely.union_all(list(polygonize(shapely.union_all(outers))))
         if inners:
-            poly = poly.difference(unary_union(list(polygonize(unary_union(inners)))))
+            poly = poly.difference(shapely.union_all(list(polygonize(shapely.union_all(inners)))))
     if not poly.is_valid:
         poly = poly.buffer(0)
     return None if poly.is_empty else poly
