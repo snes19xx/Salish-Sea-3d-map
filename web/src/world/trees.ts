@@ -262,10 +262,20 @@ export function applyForestQuality() {
   showForest();
 }
 function showForest() {
-  for (const ring of FOREST) { ring.front.visible = treeState.ready && ring.enabled; ring.back.visible = ring.enabled; }
+  for (const ring of FOREST) { ring.front.visible = treeState.ready && ring.enabled && !forestOff; ring.back.visible = ring.enabled && !forestOff; }
+}
+let forestOff = false;
+/** Hide the trees and stop rebuilding them (the camera is off the loop and too fast for the
+ *  rings); shown again, they replant around the camera at once. */
+export function hideForest(off: boolean) {
+  if (off === forestOff) return;
+  forestOff = off;
+  if (!off) resetForest();
+  showForest();
 }
 /** Rebuild the rings that the camera has moved away from, within the per-frame budget. */
 export function updateForest(pos: THREE.Vector3) {
+  if (forestOff) return;
   const t0 = performance.now(); // one budget for all rings, so simultaneous rebuilds don't stack up
   for (const ring of FOREST) {
     if (!ring.enabled) continue;

@@ -12,7 +12,7 @@ import { GPU, onQualityChange, quality } from './core/quality';
 import { U, camera, renderMain, resize, scene } from './core/renderer';
 import { state } from './core/state';
 import { $, params } from './core/util';
-import { buildPath, flyBack, updateFly } from './flyover/path';
+import { buildPath, flyBack, offLoop, updateFly } from './flyover/path';
 import { wireControls } from './ui/controls';
 import { setMode, showAreaInfo, toggleMotor, updateInstruments, updateStarts } from './ui/hud';
 import { BIGMAP, loadMap, toggleBigMap, updateBigMap } from './ui/map';
@@ -20,7 +20,7 @@ import { AREA, DATA, geo, loadData, loadLidar } from './world/data';
 import { makeLabels, updateLabels } from './world/labels';
 import { dome, updateSky } from './world/sky';
 import { addLidarTerrain, buildTerrain, loadGroundTextures, terrainStandIn } from './world/terrain';
-import { applyForestQuality, buildForest, resetForest, setTreeStyle, updateForest } from './world/trees';
+import { applyForestQuality, buildForest, hideForest, resetForest, setTreeStyle, updateForest } from './world/trees';
 import { buildLakes, lakeStandIn, renderReflection, setSeabed, setSeabedLidar, water } from './world/water';
 
 function build() {
@@ -50,6 +50,7 @@ function frame(now: number) {
   updateStarts(camera.position.x, camera.position.z);
   camera.updateMatrixWorld();
   updateInstruments();
+  hideForest(state.mode === 'fly' && offLoop());
   updateForest(camera.position);
   dome.position.copy(camera.position);
   water.position.set(camera.position.x, 0, camera.position.z);
