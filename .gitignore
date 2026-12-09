@@ -9,6 +9,7 @@ pilot/data/
 # Web app build output
 node_modules/
 web/dist/
+web/dist-web/
 tools/bench/out/
 tools/bench/package-lock.json
 
