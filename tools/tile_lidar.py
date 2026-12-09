@@ -26,8 +26,7 @@ from merge_dem import LAKE_BED_M, coastline_land, to_utm_geom
 from pilot_area import AREAS, UTM
 
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
-os.environ.setdefault("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif")
-NRCAN_1M = "/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/{}-mosaic-1m-dtm.tif"
+NRCAN_1M = "https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/{}-mosaic-1m-dtm.tif"
 NRCAN_TILES = ["1_3", "1_4", "2_3", "2_4"]
 CELLS = 960  # a 30 m patch
 LEVELS = 4  # 1, 2, 4, 8 m
@@ -54,6 +53,34 @@ def load_context(area_name):
     for f in json.loads((area.vectors / "lakes.geojson").read_text())["features"]:
         lakes.append((to_utm_geom(shape(f["geometry"])), f["properties"]["surface_m"]))
     return area, meta, h30, sheets, lakes
+
+
+def warp_into(path, dst, transform):
+    """Reproject band 1 of a local file or an https URL into dst (NaN where no data); False if the
+    URL won't open. S3 reads sometimes come back short, so URLs get 4 tries, each with different
+    /vsicurl options and so a fresh download cache."""
+    tries = 4 if path.startswith("https://") else 1
+    for k in range(tries):
+        name = f"/vsicurl?max_retry={3 + k}&retry_delay=2&empty_dir=yes&url={path}" if tries > 1 else path
+        try:
+            src = rasterio.open(name)
+        except rasterio.errors.RasterioIOError:
+            if k + 1 == tries:
+                return False
+            time.sleep(5 * (k + 1))
+            continue
+        try:
+            with src:
+                reproject(rasterio.band(src, 1), dst, src_nodata=src.nodata, dst_transform=transform, dst_crs=UTM,
+                          dst_nodata=np.nan, resampling=Resampling.bilinear)
+            return True
+        except (rasterio.errors.WarpOperationError, rasterio.errors.RasterioIOError):
+            if k + 1 == tries:
+                raise
+            print(f"  retry {k + 1} reading {path}", flush=True)
+            dst[:] = np.nan
+            time.sleep(5 * (k + 1))
+    return False
 
 
 def base_30m(meta, h30, xs, zs):
@@ -125,20 +152,14 @@ def block_1m(ctx, x0, z0, n, pad=BLEND_PAD):
         if not s["geom"].intersects(footprint) or not np.isnan(h[land]).any():
             continue
         tmp = np.full((n, n), np.nan, dtype="f4")
-        with rasterio.open(s["path"]) as src:
-            reproject(rasterio.band(src, 1), tmp, src_nodata=src.nodata, dst_transform=transform, dst_crs=UTM,
-                      dst_nodata=np.nan, resampling=Resampling.bilinear)
+        warp_into(s["path"], tmp, transform)
         fill = np.isnan(h) & np.isfinite(tmp)
         h[fill] = tmp[fill]
     holes = land & np.isnan(h)
     if holes.any():
         for t in NRCAN_TILES:
             tmp = np.full((n, n), np.nan, dtype="f4")
-            try:
-                with rasterio.open(NRCAN_1M.format(t)) as src:
-                    reproject(rasterio.band(src, 1), tmp, src_nodata=src.nodata, dst_transform=transform, dst_crs=UTM,
-                              dst_nodata=np.nan, resampling=Resampling.bilinear)
-            except rasterio.errors.RasterioIOError:
+            if not warp_into(NRCAN_1M.format(t), tmp, transform):
                 continue
             fill = np.isnan(h) & np.isfinite(tmp)
             h[fill] = tmp[fill]
@@ -175,6 +196,15 @@ def halve(a):
 
 def do_block(args):
     area_name, bx, bz = args
+    done = AREAS[area_name].work / "tile_blocks" / f"{bx}_{bz}.json"
+    if done.exists():
+        return json.loads(done.read_text())
+    res = cut_block(area_name, bx, bz)
+    done.write_text(json.dumps(res))
+    return res
+
+
+def cut_block(area_name, bx, bz):
     ctx = load_context(area_name)
     area, meta = ctx[0], ctx[1]
     x0 = meta["minX"] + bx * BLOCK - MARGIN
@@ -217,8 +247,14 @@ def main():
     parser.add_argument("--blocks", type=int, default=0, help="only the first N blocks (a test)")
     parser.add_argument("--block", help="only block bx,bz (a test), e.g. 4,3 for Gibsons")
     parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--resume", action="store_true", help="reuse blocks finished by an interrupted run")
     a = parser.parse_args()
     area = AREAS[a.area]
+    done = area.work / "tile_blocks"
+    done.mkdir(parents=True, exist_ok=True)
+    if not a.resume:
+        for f in done.glob("*.json"):
+            f.unlink()
     meta = json.loads((area.out / "pilot_height.json").read_text())
     span_x = (meta["width"] - 1) * meta["spacing"]
     span_z = (meta["height"] - 1) * meta["spacing"]
