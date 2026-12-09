@@ -25,7 +25,7 @@ from scipy import ndimage
 from shapely.geometry import box, shape
 from shapely.ops import polygonize
 
-from pilot_area import UTM, area_from_args, to_utm
+from pilot_area import MARGIN_DEG, UTM, area_from_args, to_utm
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -53,14 +53,26 @@ def land_mask_from_coastline(area, transform, width, height):
 
 
 def coastline_land(area, grid_box):
-    """Land polygons (UTM) inside grid_box from the OSM coastline, plus the merged coast lines."""
+    """Land polygons (UTM) inside grid_box from the OSM coastline, plus the merged coast lines.
+    Nothing is land outside the box the coastline was fetched for."""
     feats = json.loads((area.vectors / "coastline.geojson").read_text())["features"]
     ways = [to_utm_geom(shape(f["geometry"])) for f in feats]
     # Join ways end to end, keeping their direction, so the side test works at way joints.
     coast = shapely.line_merge(shapely.MultiLineString(ways), directed=True)
     lines = list(coast.geoms) if hasattr(coast, "geoms") else [coast]
+    # Overpass cuts ways at the fetch box. Clip a little inside it, so the cut ends cross the
+    # box edge and close faces; a loose end inside a face leaves its side test to chance.
+    west, south, east, north = area.bounds
+    m = MARGIN_DEG * 0.9
+    fetched = to_utm_geom(box(west - m, south - m, east + m, north + m).segmentize(0.001))
+    grid_box = grid_box.intersection(fetched)
+    if grid_box.is_empty:
+        return [], lines
 
-    pieces = [s for s in (ln.intersection(grid_box) for ln in lines) if not s.is_empty]
+    # Cut 1 m outside the box so pieces cross its edge; an end computed "on" a slanted edge can
+    # miss it by a rounding error and fail to node. polygonize drops the stubs outside.
+    reach = grid_box.buffer(1, join_style="mitre")
+    pieces = [s for s in (ln.intersection(reach) for ln in lines) if not s.is_empty]
     noded = shapely.union_all(pieces + [grid_box.exterior])
     faces = list(polygonize(noded))
     tree = shapely.STRtree(lines)

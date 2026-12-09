@@ -19,11 +19,10 @@ from rasterio.vrt import WarpedVRT
 from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import polygonize
 
-from pilot_area import MRDEM_URL, NONNA_WCS, UTM, area_from_args
+from pilot_area import MARGIN_DEG, MRDEM_URL, NONNA_WCS, UTM, area_from_args
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 HEADERS = {"User-Agent": "sunshine-coast-3d/0.1 (personal project; data pipeline)"}
-MARGIN_DEG = 0.02  # fetch a little beyond the pilot edges
 NONNA_TILE_M = 10_000  # tile size in EPSG:3857 metres per WCS request
 
 GDAL_ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",

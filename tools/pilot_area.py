@@ -13,6 +13,7 @@ from rasterio.transform import from_origin
 
 ROOT = Path(__file__).resolve().parent.parent
 UTM = "EPSG:26910"
+MARGIN_DEG = 0.02  # data fetched beyond area bounds
 MRDEM_URL = "/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/mrdem-30/mrdem-30-dtm.tif"
 NONNA_WCS = "https://nonna-geoserver.data.chs-shc.ca/geoserver/wcs"
 
