@@ -85,8 +85,9 @@ AREAS = {
         name="howe",
         title="Howe Sound",
         coord="49.3750° N  123.2730° W · Horseshoe Bay to Gibsons",
-        note="Source: NRCan MRDEM 30 m elevation, CHS NONNA bathymetry "
-             "(not for navigation), OpenStreetMap coastline.",
+        note="Sources: NRCan MRDEM 30 m and HRDEM 2 m lidar elevation, CHS NONNA bathymetry "
+             "(not for navigation), under the Open Government Licence – Canada; coastline "
+             "© OpenStreetMap contributors.",
         bounds=(-123.56, 49.33, -123.10, 49.55),
         origin=(-123.39, 49.40),
         backdrop=(-123.95, 49.15, -122.85, 49.95),
