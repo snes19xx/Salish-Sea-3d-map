@@ -17,6 +17,7 @@ from rasterio.enums import Resampling
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
+from scipy import ndimage
 from shapely.geometry import box, shape
 
 from export_pilot import write_u16z
@@ -32,6 +33,8 @@ CELLS = 960  # a 30 m patch
 LEVELS = 4  # 1, 2, 4, 8 m
 BLOCK = CELLS << (LEVELS - 1)  # one 8 m tile
 MARGIN = 16  # for smoothing coarser levels
+BLEND_M = 300  # fill bends to lidar within this
+BLEND_PAD = 480  # read margin; neighbours bend alike
 
 
 def load_context(area_name):
@@ -64,10 +67,52 @@ def base_30m(meta, h30, xs, zs):
             + (h30[r0 + 1, c0] * (1 - tc) + h30[r0 + 1, c0 + 1] * tc) * tr).astype("f4")
 
 
-def block_1m(ctx, x0, z0, n):
+def bend_fill(h, base, land):
+    """Offset for land without lidar so the 30 m fill meets the lidar: the lidar - 30 m difference at
+    the nearest lidar edge, smoothed along the edge, fading to 0 over BLEND_M. Worked on 8 m cells
+    (aligned between blocks as long as the read origin is), then bilinear back to 1 m."""
+    k, n = 8, h.shape[0]
+    c = -(-n // k)
+    have = land & np.isfinite(h)
+    fill = land & ~have
+
+    def cells(a):
+        p = np.zeros((c * k, c * k), "f4")
+        p[:n, :n] = a
+        return p.reshape(c, k, c, k).sum(axis=(1, 3), dtype="f8")
+
+    cnt = cells(have)
+    dsum = cells(np.where(have, h - base, 0))
+    # Lidar cells next to the fill; their mean difference, smoothed along the edge (~16 m).
+    near_fill = ndimage.distance_transform_edt(cells(fill) == 0) <= 2
+    band = (cnt > 0) & near_fill
+    if not band.any():
+        return np.zeros((n, n), "f4")
+    w = ndimage.gaussian_filter(np.where(band, cnt, 0), 2, truncate=3)
+    edge = ndimage.gaussian_filter(np.where(band, dsum, 0), 2, truncate=3) / np.maximum(w, 1e-9)
+    dist, (ir, ic) = ndimage.distance_transform_edt(~band, return_indices=True)
+    dist *= k
+    t = np.clip((dist - 2 * k) / (BLEND_M - 2 * k), 0, 1)
+    off = edge[ir, ic] * (1 - t * t * (3 - 2 * t))
+    # Nearest-edge lookup leaves creases where the nearest edge changes; soften them away from the edge.
+    soft = ndimage.gaussian_filter(off, 4, truncate=3)
+    off += (soft - off) * np.clip(dist / 64, 0, 1)
+
+    def up(a, axis):
+        f = np.clip((np.arange(n) - (k - 1) / 2) / k, 0, c - 1.001)
+        i0 = f.astype(int)
+        tt = (f - i0)[:, None] if axis == 0 else (f - i0)[None, :]
+        lo, hi = np.take(a, i0, axis), np.take(a, i0 + 1, axis)
+        return (lo * (1 - tt) + hi * tt).astype("f4")
+
+    return np.where(fill, up(up(off, 0), 1), 0).astype("f4")
+
+
+def block_1m(ctx, x0, z0, n, pad=BLEND_PAD):
     """n x n heights at 1 m from world (x0, z0) (row 0 = north), the land and lidar masks and
-    counts; None if no land."""
+    counts; None if no land. Reads pad more on each side for the fill's bend (pad a multiple of 8)."""
     area, meta, h30, sheets, lakes = ctx
+    x0, z0, n, inner = x0 - pad, z0 - pad, n + 2 * pad, n
     e0, n0 = meta["origin"]["E0"], meta["origin"]["N0"]
     transform = from_origin(e0 + x0 - 0.5, n0 - z0 + 0.5, 1.0, 1.0)
     footprint = box(e0 + x0 - 1, n0 - z0 - n, e0 + x0 + n, n0 - z0 + 1)
@@ -102,7 +147,15 @@ def block_1m(ctx, x0, z0, n):
     xs = x0 + np.arange(n, dtype="f8")
     zs = z0 + np.arange(n, dtype="f8")
     base = base_30m(meta, h30, xs, zs)
-    out = np.where(land, np.maximum(np.where(np.isnan(h), base, h), 0.3), np.minimum(base, -0.5)).astype("f4")
+    fill = base + bend_fill(h, base, land) if pad else base
+    out = np.where(land, np.maximum(np.where(np.isnan(h), fill, h), 0.3), np.minimum(base, -0.5)).astype("f4")
+    del fill, base
+    cut = np.s_[pad:pad + inner, pad:pad + inner]
+    out, land, h, holes = out[cut].copy(), land[cut].copy(), h[cut], holes[cut]
+    n = inner
+    x0, z0 = x0 + pad, z0 + pad
+    transform = from_origin(e0 + x0 - 0.5, n0 - z0 + 0.5, 1.0, 1.0)
+    footprint = box(e0 + x0 - 1, n0 - z0 - n, e0 + x0 + n, n0 - z0 + 1)
     for geom, surface in lakes:
         if geom.intersects(footprint):
             px = rasterize([(geom, 1)], out_shape=(n, n), transform=transform, fill=0, dtype="uint8").astype(bool)
