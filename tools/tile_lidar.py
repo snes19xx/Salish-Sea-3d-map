@@ -65,7 +65,8 @@ def base_30m(meta, h30, xs, zs):
 
 
 def block_1m(ctx, x0, z0, n):
-    """n x n heights at 1 m from world (x0, z0) (row 0 = north), and the land mask; None if no land."""
+    """n x n heights at 1 m from world (x0, z0) (row 0 = north), the land and lidar masks and
+    counts; None if no land."""
     area, meta, h30, sheets, lakes = ctx
     e0, n0 = meta["origin"]["E0"], meta["origin"]["N0"]
     transform = from_origin(e0 + x0 - 0.5, n0 - z0 + 0.5, 1.0, 1.0)
@@ -73,7 +74,7 @@ def block_1m(ctx, x0, z0, n):
     land_faces, _ = coastline_land(area, footprint)
     land = rasterize(((f, 1) for f in land_faces), out_shape=(n, n), transform=transform, fill=0, dtype="uint8").astype(bool)
     if not land.any():
-        return None, None, None
+        return None, None, None, None
     h = np.full((n, n), np.nan, dtype="f4")
     for s in sheets:
         if not s["geom"].intersects(footprint) or not np.isnan(h[land]).any():
@@ -106,8 +107,9 @@ def block_1m(ctx, x0, z0, n):
         if geom.intersects(footprint):
             px = rasterize([(geom, 1)], out_shape=(n, n), transform=transform, fill=0, dtype="uint8").astype(bool)
             out[px] = np.minimum(out[px], surface - LAKE_BED_M)
-    stats = {"lidar": int((land & ~np.isnan(h)).sum()), "land": int(land.sum()), "holes": int(holes.sum())}
-    return out, land, stats
+    have = land & ~np.isnan(h)
+    stats = {"lidar": int(have.sum()), "land": int(land.sum()), "holes": int(holes.sum())}
+    return out, land, have, stats
 
 
 def halve(a):
@@ -128,27 +130,31 @@ def do_block(args):
     res = block_1m(ctx, x0, z0, n)
     if res[0] is None:
         return []
-    h, land, stats = res
+    h, land, have, stats = res
     root = area.out / "lidar"
     written = []
     level, m = h, MARGIN
-    land_l = land
+    land_l, have_l = land, have
     for lv in range(LEVELS):
         tiles = (BLOCK >> lv) // CELLS
         for tz in range(tiles):
             for tx in range(tiles):
                 r, c = m + tz * CELLS, m + tx * CELLS
-                if not land_l[r:r + CELLS + 1, c:c + CELLS + 1].any():
+                tile_land = land_l[r:r + CELLS + 1, c:c + CELLS + 1].sum()
+                tile_lidar = have_l[r:r + CELLS + 1, c:c + CELLS + 1].sum()
+                # Below L2, a tile without lidar would only be the 30 m grid resampled.
+                if not tile_land or (lv < 2 and not tile_lidar):
                     continue
                 tile = level[r:r + CELLS + 1, c:c + CELLS + 1]
                 ix, iz = bx * tiles + tx, bz * tiles + tz
                 (root / f"L{lv}").mkdir(parents=True, exist_ok=True)
                 u16 = write_u16z(tile, root / f"L{lv}" / f"{ix}_{iz}.u16z")
-                written.append([lv, ix, iz, u16["offset"], u16["scale"], float(tile.min()), float(tile.max())])
+                written.append([lv, ix, iz, u16["offset"], u16["scale"], float(tile.min()), float(tile.max()),
+                                round(float(tile_lidar / tile_land), 3)])
         if lv + 1 < LEVELS:
             # Keep samples on even offsets from the block corner: the margin must stay even.
             level, m = halve(level), m // 2
-            land_l = land_l[::2, ::2]
+            land_l, have_l = land_l[::2, ::2], have_l[::2, ::2]
     return [written, stats]
 
 
@@ -180,7 +186,7 @@ def main():
             print(f"  block {i}/{len(jobs)}: {len(tiles)} tiles so far, {time.time() - t0:.0f} s", flush=True)
     index = {"cells": CELLS, "levels": [{"spacing": 1 << lv, "tile": CELLS << lv} for lv in range(LEVELS)],
              "minX": meta["minX"], "minZ": meta["minZ"],
-             "tiles": sorted(tiles), "fields": "level, ix, iz, offset, scale, min, max",
+             "tiles": sorted(tiles), "fields": "level, ix, iz, offset, scale, min, max, lidar share of the tile's land",
              "sources": "LidarBC 1 m DEM (OGL-BC); NRCan HRDEM 1 m mosaic; 30 m grid where neither"}
     (area.out / "lidar" / "index.json").write_text(json.dumps(index))
     size = sum(f.stat().st_size for f in (area.out / "lidar").rglob("*.u16z"))
